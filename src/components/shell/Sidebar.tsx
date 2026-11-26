@@ -5,7 +5,6 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { Logo } from "@/components/primitives/Logo";
 import { FeedbackCard } from "./FeedbackCard";
-import { TelegramCard } from "./TelegramCard";
 import { NAV, isNavActive } from "./navItems";
 import { PanelLeftIcon } from "@/components/primitives/icons";
 
@@ -106,8 +105,7 @@ export function Sidebar() {
       </nav>
 
       <div className="mt-auto space-y-3 pt-4">
-        {/* Telegram channel invite (plane icon when collapsed), then feedback. */}
-        <TelegramCard compact={collapsed} />
+        {/* Feedback. (The Telegram channel invite was removed 2026-11-26.) */}
         {!collapsed && <FeedbackCard />}
       </div>
     </aside>

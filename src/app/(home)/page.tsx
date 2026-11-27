@@ -54,7 +54,7 @@ export default async function HomePage() {
   // client-side, and record what failed so the cause can be found.
   const missing = demo
     ? []
-    : [upcoming.length === 0 && "upcoming", scorers.length === 0 && "scorers", clubPicked && !myClub && "club"].filter(Boolean) as string[];
+    : [upcoming.length === 0 && "upcoming", scorers.length === 0 && "scorers", news.length === 0 && "news", clubPicked && !myClub && "club"].filter(Boolean) as string[];
   if (missing.length) {
     await saveLastGood(`diag:home:${new Date().toISOString()}`, { missing, errors: errors ?? [], index: lastIndexError }).catch(() => {});
   }

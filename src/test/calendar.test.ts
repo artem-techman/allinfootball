@@ -31,3 +31,31 @@ describe("match calendar range", () => {
     expect(outsideCalendar("2096-09-16", null)).toBe(false);
   });
 });
+
+describe("calendarPollDelay (when the match list refreshes)", async () => {
+  const { calendarPollDelay } = await import("@/components/calendar/pollDelay");
+  const now = Date.parse("2026-11-28T14:50:00Z");
+  const at = (iso: string, status: string) => ({ kickoffUtc: iso, status }) as { kickoffUtc: string; status: "scheduled" | "live" | "ht" | "finished" | "postponed" };
+
+  it("polls every 30s while a match is live or at half time", () => {
+    expect(calendarPollDelay([at("2026-11-28T12:30:00Z", "finished"), at("2026-11-28T14:00:00Z", "live")], now)).toBe(30_000);
+    expect(calendarPollDelay([at("2026-11-28T14:00:00Z", "ht")], now)).toBe(30_000);
+  });
+
+  it("sleeps until five minutes before the next kick-off, ten minutes at most", () => {
+    // 15:00 is ten minutes away: wake at 14:55.
+    expect(calendarPollDelay([at("2026-11-28T12:30:00Z", "finished"), at("2026-11-28T15:00:00Z", "scheduled")], now)).toBe(5 * 60_000);
+    expect(calendarPollDelay([at("2026-11-28T20:00:00Z", "scheduled")], now)).toBe(10 * 60_000);
+  });
+
+  it("polls at the live rate when a kick-off is due but not flipped yet", () => {
+    expect(calendarPollDelay([at("2026-11-28T14:52:00Z", "scheduled")], now)).toBe(30_000);
+    expect(calendarPollDelay([at("2026-11-28T14:30:00Z", "scheduled")], now)).toBe(30_000);
+  });
+
+  it("stops when nothing can change: all finished, postponed, or scheduled long ago", () => {
+    expect(calendarPollDelay([at("2026-11-28T12:30:00Z", "finished"), at("2026-11-28T13:00:00Z", "postponed")], now)).toBeNull();
+    expect(calendarPollDelay([at("2026-11-27T20:00:00Z", "scheduled")], now)).toBeNull();
+    expect(calendarPollDelay([], now)).toBeNull();
+  });
+});

@@ -5,6 +5,7 @@ import { allowedSeasons, seasonYearFor } from "@/lib/season";
 import { toDateKey } from "@/lib/utils/date";
 import { getFixtureBundles, isCrawlerRequest, mergeLiveSources, type FixtureBundle } from "./apiFootball";
 import { readLastGood } from "@/lib/db/lastGood";
+import { readArchivedMatch, type ArchivedDetails } from "@/lib/db/matchStore";
 import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions } from "./types";
 
 /**
@@ -283,21 +284,21 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       const ctx = await detailContext(id);
       if (ctx.kind === "none") return [];
       if (ctx.kind === "window") return ctx.bundle?.events ?? inner.getEvents(id, TTL.live);
-      return inner.getEvents(id);
+      return (await archivedDetails(id))?.events ?? inner.getEvents(id);
     },
 
     async getLineups(id) {
       const ctx = await detailContext(id);
       if (ctx.kind === "none") return [];
       if (ctx.kind === "window") return ctx.bundle?.lineups ?? inner.getLineups(id, TTL.lineups);
-      return inner.getLineups(id);
+      return (await archivedDetails(id))?.lineups ?? inner.getLineups(id);
     },
 
     async getStatistics(id) {
       const ctx = await detailContext(id);
       if (ctx.kind === "none") return [];
       if (ctx.kind === "window") return ctx.bundle?.stats ?? inner.getStatistics(id, TTL.live);
-      return inner.getStatistics(id);
+      return (await archivedDetails(id))?.stats ?? inner.getStatistics(id);
     },
 
     async getStandings(leagueId, season) {
@@ -420,6 +421,16 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
     | { kind: "none" }
     | { kind: "window"; bundle?: FixtureBundle }
     | { kind: "past" };
+
+  /**
+   * A past match's saved details, when it has been archived (0 provider calls).
+   * /api/match and the player-of-the-match vote went straight to the provider:
+   * three calls per fixture id, for ids anyone can list, which is ~2,400
+   * requests to spend a day's quota (audit 2026-11-28, SEC-02).
+   */
+  async function archivedDetails(id: number): Promise<ArchivedDetails | null> {
+    return (await readArchivedMatch(id).catch(() => null))?.details ?? null;
+  }
 
   /** Where a fixture's detail should come from — or nowhere (0 calls). */
   async function detailContext(id: number): Promise<DetailContext> {

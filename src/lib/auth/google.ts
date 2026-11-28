@@ -87,7 +87,22 @@ export function checkIdToken(idToken: string, clientId: string, now = Date.now()
   }
 }
 
-/** Only same-site paths are allowed as the place to return to. */
+/**
+ * Only same-site paths are allowed as the place to return to. The path is
+ * resolved the way a browser would and must stay on our origin: a string check
+ * alone let "/<tab>/evil.example" through, because URL parsing drops tabs and
+ * newlines and the result was "//evil.example" (audit 2026-11-28, SEC-04).
+ */
 export function safeNext(raw: string | null | undefined): string {
-  return raw && raw.startsWith("/") && !raw.startsWith("//") && !raw.startsWith("/\\") && raw.length < 300 ? raw : "/my-club";
+  const fallback = "/my-club";
+  if (!raw || raw.length >= 300 || !raw.startsWith("/")) return fallback;
+  // eslint-disable-next-line no-control-regex
+  if (/[\u0000-\u001f\u007f\\]/.test(raw)) return fallback;
+  try {
+    const base = "https://myfootballtracker.com";
+    const url = new URL(raw, base);
+    return url.origin === base ? `${url.pathname}${url.search}` : fallback;
+  } catch {
+    return fallback;
+  }
 }

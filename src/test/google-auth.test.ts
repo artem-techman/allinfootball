@@ -42,5 +42,10 @@ describe("safeNext", () => {
     expect(safeNext("/\\evil.example")).toBe("/my-club");
     expect(safeNext("https://evil.example")).toBe("/my-club");
     expect(safeNext(null)).toBe("/my-club");
+    // Tabs and newlines are dropped by URL parsing: "/\t/evil.example" became "//evil.example".
+    expect(safeNext("/\t/evil.example")).toBe("/my-club");
+    expect(safeNext("/\n/evil.example")).toBe("/my-club");
+    expect(safeNext("/\r//evil.example")).toBe("/my-club");
+    expect(safeNext("/match/a-b-1?tab=stats")).toBe("/match/a-b-1?tab=stats");
   });
 });

@@ -10,6 +10,7 @@ import {
   mapTopScorers,
   mapOdds,
   mapFixtures,
+  mapPlayerProfile,
   mergeLiveSources,
   fixLegacyEvents,
   decodeName,
@@ -446,5 +447,35 @@ describe("crawler detection (robots never cause provider requests)", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
       "vercel-cron/1.0",
     ]) expect(CRAWLER_UA.test(ua)).toBe(false);
+  });
+});
+
+describe("mapPlayerProfile (a player's club season)", () => {
+  const raw = {
+    player: { id: 1, name: "A. Isak", firstname: "Alexander" },
+    statistics: [
+      // The national team often comes first in the provider's list.
+      { team: { id: 5, name: "Sweden" }, league: { id: 1, name: "World Cup", season: 2026 }, games: { appearences: 4, minutes: 360, rating: "7.000000" }, goals: { total: 3, assists: 0 } },
+      { team: { id: 40, name: "Liverpool" }, league: { id: 39, name: "Premier League", season: 2026 }, games: { appearences: 10, minutes: 800, position: "Attacker", rating: "7.500000" }, goals: { total: 7, assists: 2 }, cards: { yellow: 1, red: 0 } },
+      { team: { id: 40, name: "Liverpool" }, league: { id: 2, name: "UEFA Champions League", season: 2026 }, games: { appearences: 5, minutes: 400, rating: "6.900000" }, goals: { total: 2, assists: 1 } },
+      // A cup with no games yet: every number is null.
+      { team: { id: 40, name: "Liverpool" }, league: { id: 45, name: "FA Cup", season: 2026 }, games: { appearences: null, minutes: null, rating: null }, goals: { total: null, assists: null } },
+    ],
+  };
+
+  it("totals the club's competitions and leaves the national team out", () => {
+    const p = mapPlayerProfile(raw);
+    expect(p.teamName).toBe("Liverpool");
+    expect(p.stats.appearances).toBe(15);
+    expect(p.stats.minutes).toBe(1200);
+    expect(p.stats.goals).toBe(9);
+    expect(p.stats.assists).toBe(3);
+  });
+
+  it("averages only real ratings, weighted by games (a null rating is not a zero)", () => {
+    // (7.5 × 10 + 6.9 × 5) / 15 = 7.3 — it was (7 + 7.5 + 6.9 + 0) / 4 = 5.35.
+    expect(mapPlayerProfile(raw).stats.rating).toBeCloseTo(7.3, 5);
+    const unrated = { ...raw, statistics: [raw.statistics[3]] };
+    expect(mapPlayerProfile(unrated).stats.rating).toBeUndefined();
   });
 });

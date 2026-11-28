@@ -966,9 +966,6 @@ export function playerDisplayName(name: string, firstname?: string | null): stri
 
 export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
   const stats = raw.statistics ?? [];
-  const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
-    stats.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
-  const ratings = stats.map((s) => Number(s.games?.rating)).filter((n) => Number.isFinite(n));
   // The provider's first entry is often the national team (Isak showed as
   // "Sweden"). The club is the entry in a club competition with the most
   // appearances; fall back to the busiest entry of any kind.
@@ -978,6 +975,18 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
     byApps.find((s) => s.league?.id != null && CLUB_LEAGUE_IDS.has(s.league.id)) ??
     byApps.find((s) => !NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1)) ??
     byApps[0];
+  // Totals are that club's season: every competition they played for it, and
+  // nothing else. Summing every line put World Cup games into "2026/27" club
+  // stats (audit 2026-11-28, BUG-10).
+  const own = main?.team?.id != null ? stats.filter((s) => s.team?.id === main.team?.id) : stats;
+  const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
+    own.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
+  // A competition with no rating arrives as null, and Number(null) is 0: those
+  // zeros dragged averages down to "1.58". Rated lines only, weighted by games.
+  const rated = own
+    .map((s) => ({ rating: Number(s.games?.rating), games: apps(s) || 1 }))
+    .filter((r) => Number.isFinite(r.rating) && r.rating > 0);
+  const ratedGames = rated.reduce((acc, r) => acc + r.games, 0);
   return {
     player: {
       id: raw.player.id,
@@ -1009,7 +1018,7 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
       assists: sum((s) => s.goals?.assists),
       yellow: sum((s) => s.cards?.yellow),
       red: sum((s) => s.cards?.red),
-      rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : undefined,
+      rating: ratedGames ? rated.reduce((acc, r) => acc + r.rating * r.games, 0) / ratedGames : undefined,
     },
   };
 }

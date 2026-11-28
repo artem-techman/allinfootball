@@ -398,6 +398,12 @@ describe("seasonYearFor (date-driven current season)", () => {
     expect(seasonYearFor(MLS, new Date("2026-02-15T00:00:00Z"))).toBe(2026);
     expect(seasonYearFor(WC, new Date("2026-02-15T00:00:00Z"))).toBe(2026);
   });
+  it("MLS keeps last season through January, until the new one is about to start", () => {
+    expect(seasonYearFor(MLS, new Date("2026-12-31T23:59:59Z"))).toBe(2026);
+    expect(seasonYearFor(MLS, new Date("2027-01-01T00:00:00Z"))).toBe(2026);
+    expect(seasonYearFor(MLS, new Date("2027-01-31T23:59:59Z"))).toBe(2026);
+    expect(seasonYearFor(MLS, new Date("2027-02-01T00:00:00Z"))).toBe(2027);
+  });
   it("the World Cup keeps its latest edition between tournaments (no blank hub on 2027-01-01)", () => {
     expect(seasonYearFor(WC, new Date("2027-01-01T00:00:00Z"))).toBe(2026);
     expect(seasonYearFor(WC, new Date("2029-12-31T00:00:00Z"))).toBe(2026);

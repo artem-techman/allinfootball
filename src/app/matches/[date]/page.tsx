@@ -4,6 +4,7 @@ import { CalendarShell } from "@/components/calendar/CalendarShell";
 import { isValidDateKey, todayKey, shiftDateKey, formatLongDate } from "@/lib/utils/date";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { provider } from "@/lib/providers";
+import { calendarRange, outsideCalendar } from "@/lib/seo/calendar";
 
 export const dynamic = "force-dynamic";
 
@@ -30,6 +31,8 @@ export async function generateMetadata({
   // competitions is a thin page — keep it out of the index (the calendar's
   // prev/next links otherwise lead crawlers into endless empty dates).
   const games = await provider.getFixturesByDate(key).catch(() => []);
+  // …and an empty day outside the seasons we cover doesn't exist at all.
+  if (!games.length && outsideCalendar(key, await calendarRange())) notFound();
   const relative = date === "today" ? "today" : date === "tomorrow" ? "tomorrow" : date === "yesterday" ? "yesterday" : null;
   return buildMetadata({
     title: relative

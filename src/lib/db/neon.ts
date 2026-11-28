@@ -15,6 +15,9 @@ import postgres from "postgres";
  * a tagged-template query returning rows, plus .query() for raw DDL.
  * Server-side only; on Supabase every table has row-level security switched on
  * with no policies, so the public Data API (anon key) can't read or write them.
+ * (Two July leftovers broke that rule until 2026-11-28: live_snapshot and
+ * match_archive still had "anon: ALL" policies from when the site wrote through
+ * the Data API. Dropped by migration sec01_close_public_access_to_live_and_archive.)
  * `db()` returns null when no URL is set so callers degrade gracefully.
  */
 

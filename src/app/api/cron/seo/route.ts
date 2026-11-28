@@ -12,6 +12,7 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await warmForCrawlers());
   } catch (err) {
+    console.error("[cron:seo] failed:", err); // a cron's response body is read by no one
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
 }

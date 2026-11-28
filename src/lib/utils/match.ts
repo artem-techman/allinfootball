@@ -1,4 +1,4 @@
-import type { Match } from "@/lib/providers/types";
+import type { Match, MatchEvent } from "@/lib/providers/types";
 
 /**
  * Which side won the tie. Prefers the provider's winner flag (which accounts for
@@ -20,6 +20,19 @@ export function matchWinner(m: Match): "home" | "away" | null {
 /** True when the tie was settled by a penalty shootout. */
 export function hasShootout(m: Match): boolean {
   return m.homePenalty != null && m.awayPenalty != null;
+}
+
+/**
+ * The events that count towards the score: goals, penalties scored in play and
+ * own goals — never the kicks of a penalty shootout, which the provider reports
+ * as penalties at minute 120. The one place this rule lives: four scorer lists
+ * each had their own copy without it (audit 2026-11-28, BUG-07).
+ */
+export function goalEvents<E extends Pick<MatchEvent, "type" | "minute">>(m: Pick<Match, "homePenalty" | "awayPenalty">, events: E[]): E[] {
+  const shootout = m.homePenalty != null && m.awayPenalty != null;
+  return events.filter(
+    (e) => (e.type === "goal" || e.type === "penalty" || e.type === "own_goal") && !(shootout && e.type === "penalty" && e.minute >= 120),
+  );
 }
 
 /** The live clock as fans read it: "67'", "90+3'", or "LIVE" before the first tick. */

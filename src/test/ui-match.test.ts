@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { defaultTab, parseTab } from "@/components/match/matchTabs";
 import { tickMinute, periodCap } from "@/components/primitives/liveClock";
 import { pitchName } from "@/components/match/pitchName";
-import { liveMinuteLabel } from "@/lib/utils/match";
+import { goalEvents, liveMinuteLabel } from "@/lib/utils/match";
 import type { Lineup, MatchStats } from "@/lib/providers/types";
 
 const stats = [{ matchId: 1, teamId: 10, shots: 3 }] as MatchStats[];
@@ -91,5 +91,20 @@ describe("pitchName (B33)", () => {
 
   it("doesn't mistake a capitalised first name for a particle", () => {
     expect(pitchName("Ben White")).toBe("White");
+  });
+});
+
+describe("goalEvents (the goals that count towards the score)", () => {
+  const ev = (type: string, minute: number) => ({ type, minute }) as { type: "goal" | "penalty" | "own_goal" | "yellow"; minute: number };
+  const events = [ev("goal", 12), ev("yellow", 30), ev("penalty", 88), ev("own_goal", 101), ev("penalty", 120), ev("penalty", 120), ev("penalty", 120)];
+
+  it("drops shootout kicks when the tie went to penalties", () => {
+    const counted = goalEvents({ homePenalty: 4, awayPenalty: 3 }, events);
+    expect(counted.map((e) => `${e.type}@${e.minute}`)).toEqual(["goal@12", "penalty@88", "own_goal@101"]);
+  });
+
+  it("keeps a late penalty when there was no shootout", () => {
+    expect(goalEvents({}, events)).toHaveLength(6);
+    expect(goalEvents({}, [ev("penalty", 120)])).toHaveLength(1);
   });
 });

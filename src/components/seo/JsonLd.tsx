@@ -62,7 +62,11 @@ export function sportsEvent(match: Match, slug: string): Record<string, unknown>
       ? {
           image: `${SITE}/match/${slug}/card/square`,
           ...(match.homeScore != null && match.awayScore != null
-            ? { description: `Full time: ${match.homeTeam?.name} ${match.homeScore}–${match.awayScore} ${match.awayTeam?.name}${comp ? ` (${comp.name})` : ""}.` }
+            ? {
+                description: `Full time: ${match.homeTeam?.name} ${match.homeScore}–${match.awayScore} ${match.awayTeam?.name}${
+                  match.homePenalty != null && match.awayPenalty != null ? `, ${match.homePenalty}–${match.awayPenalty} on penalties` : ""
+                }${comp ? ` (${comp.name})` : ""}.`,
+              }
             : {}),
           endDate: new Date(Date.parse(match.kickoffUtc) + 115 * 60_000).toISOString(),
         }

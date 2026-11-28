@@ -1,6 +1,7 @@
 import type { Match, MatchEvent } from "@/lib/providers/types";
 import type { Article } from "@/lib/providers/types";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
+import { goalEvents } from "@/lib/utils/match";
 
 /**
  * What the Telegram channel posts, and how it reads. Pure (no I/O) and unit
@@ -47,8 +48,7 @@ const ukTime = (iso: string) =>
 /** "Merino 23', 90+2' (P)" lists per side; own goals credited to the side that benefits. */
 export function scorerLines(m: Match, events: MatchEvent[]): { home: string[]; away: string[] } {
   const out = { home: new Map<string, string[]>(), away: new Map<string, string[]>() };
-  for (const e of events) {
-    if (e.type !== "goal" && e.type !== "penalty" && e.type !== "own_goal") continue;
+  for (const e of goalEvents(m, events)) {
     const by = e.teamId === m.homeTeamId ? "home" : "away";
     const side = e.type === "own_goal" ? (by === "home" ? "away" : "home") : by;
     const min = `${e.minute}${e.extraMinute ? `+${e.extraMinute}` : ""}'${e.type === "penalty" ? " (P)" : e.type === "own_goal" ? " (OG)" : ""}`;

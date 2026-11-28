@@ -1,4 +1,5 @@
 import type { Injury, Match, MatchEvent, Standing } from "@/lib/providers/types";
+import { goalEvents } from "@/lib/utils/match";
 
 /**
  * Search-shaped copy for match pages. Pure (data in → strings out), unit tested.
@@ -173,10 +174,8 @@ export function reportText(m: Match, events: MatchEvent[]): string[] {
   }
   const out = [lead];
 
-  const goals = events
-    .filter((e) => e.type === "goal" || e.type === "penalty" || e.type === "own_goal")
-    .sort((x, y) => x.minute - y.minute || (x.extraMinute ?? 0) - (y.extraMinute ?? 0))
-    .filter((e) => !(pens && e.minute >= 120 && e.type === "penalty")); // shootout kicks aren't goals
+  // Shootout kicks aren't goals (goalEvents drops them).
+  const goals = goalEvents(m, events).sort((x, y) => x.minute - y.minute || (x.extraMinute ?? 0) - (y.extraMinute ?? 0));
   if (goals.length) {
     const desc = (e: MatchEvent) => {
       const who = e.playerName ?? "Unknown";

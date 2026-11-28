@@ -1,5 +1,6 @@
 import type { KitColors, Lineup, LineupPlayer, Match, MatchEvent } from "@/lib/providers/types";
 import { Crest } from "@/components/primitives/Crest";
+import { goalEvents } from "@/lib/utils/match";
 import { pitchName } from "./pitchName";
 
 /**
@@ -64,12 +65,13 @@ interface Badges {
   offAt?: string;
 }
 
-function badgesFor(events: MatchEvent[]): Map<number, Badges> {
+function badgesFor(match: Match, events: MatchEvent[]): Map<number, Badges> {
+  const counted = new Set<MatchEvent>(goalEvents(match, events)); // shootout kicks earn no goal badge
   const map = new Map<number, Badges>();
   const get = (id: number) => map.get(id) ?? map.set(id, { goals: 0, ownGoals: 0, yellow: false, red: false }).get(id)!;
   for (const e of events) {
     const min = `${e.minute}${e.extraMinute ? `+${e.extraMinute}` : ""}'`;
-    if ((e.type === "goal" || e.type === "penalty") && e.playerId) get(e.playerId).goals += 1;
+    if ((e.type === "goal" || e.type === "penalty") && e.playerId && counted.has(e)) get(e.playerId).goals += 1;
     if (e.type === "own_goal" && e.playerId) get(e.playerId).ownGoals += 1;
     if (e.type === "yellow" && e.playerId) get(e.playerId).yellow = true;
     if (e.type === "red" && e.playerId) get(e.playerId).red = true;
@@ -81,7 +83,7 @@ function badgesFor(events: MatchEvent[]): Map<number, Badges> {
 export function LineupPitch({ home, away, match, events }: { home: Lineup; away: Lineup; match: Match; events: MatchEvent[] }) {
   if (!hasGrid(home) || !hasGrid(away)) return null;
   const nodes = [...place(home, "home"), ...place(away, "away")];
-  const badges = badgesFor(events);
+  const badges = badgesFor(match, events);
   const kit = (side: Side, keeper: boolean) => {
     const l = side === "home" ? home : away;
     return keeper ? (l.keeperKit ?? KEEPER_FALLBACK) : (l.kit ?? FALLBACK[side]);

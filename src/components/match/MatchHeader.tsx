@@ -3,7 +3,7 @@ import type { Match, MatchEvent } from "@/lib/providers/types";
 import { Crest } from "@/components/primitives/Crest";
 import { LocalTime } from "@/components/primitives/LocalTime";
 import { LiveMinute } from "@/components/primitives/LiveMinute";
-import { hasShootout } from "@/lib/utils/match";
+import { goalEvents, hasShootout } from "@/lib/utils/match";
 
 /**
  * Match center header (CLAUDE.md section 8): competition/round breadcrumb, both
@@ -12,7 +12,7 @@ import { hasShootout } from "@/lib/utils/match";
  * scorers with minute under each side.
  */
 export function MatchHeader({ match, events }: { match: Match; events: MatchEvent[] }) {
-  const goals = events.filter((e) => e.type === "goal" || e.type === "penalty" || e.type === "own_goal");
+  const goals = goalEvents(match, events);
   // A goal benefits the scorer's team, except own goals which benefit the opponent.
   const homeScorers = goals.filter((e) =>
     e.type === "own_goal" ? e.teamId === match.awayTeamId : e.teamId === match.homeTeamId,

@@ -1,6 +1,7 @@
 import "server-only";
 import { provider } from "@/lib/providers";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
+import { seasonYearFor } from "@/lib/season";
 import type { Transfer } from "@/lib/providers/types";
 
 /**
@@ -51,7 +52,10 @@ function transferRank(type?: string): number {
  * calendar window.
  */
 function windowStartIso(): string {
-  const seasonYear = getCompetitionBySlug("premier-league")?.defaultSeason ?? new Date().getUTCFullYear();
+  // The season in play today — this read the hard-coded fallback year (2025), so
+  // last summer's signings outranked this season's (audit 2026-11-28, BUG-12).
+  const pl = getCompetitionBySlug("premier-league");
+  const seasonYear = pl ? seasonYearFor(pl) : new Date().getUTCFullYear();
   return `${seasonYear}-06-01`;
 }
 

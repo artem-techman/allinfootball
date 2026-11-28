@@ -13,38 +13,56 @@ import { goalEvents } from "@/lib/utils/match";
 
 const UK = "Europe/London";
 const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: UK, ...opts }).format(new Date(iso));
-const dayMonth = (iso: string) => fmt(iso, { day: "numeric", month: "short" }); // "21 Oct"
-const longDate = (iso: string) => fmt(iso, { weekday: "long", day: "numeric", month: "long" }); // "Tuesday 21 October"
+// Dates carry the year: a match page lives for seasons, and "on Monday 15
+// September" on last season's page read as this season's (audit 2026-11-28).
+const shortDate = (iso: string) => fmt(iso, { day: "numeric", month: "short", year: "numeric" }); // "21 Oct 2026"
+const longDate = (iso: string) => `${fmt(iso, { weekday: "long" })} ${fmt(iso, { day: "numeric", month: "long", year: "numeric" })}`; // "Tuesday 21 October 2026"
 const ukTime = (iso: string) => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false }); // "20:00"
 const names = (m: Match) => ({ home: m.homeTeam?.name ?? "Home", away: m.awayTeam?.name ?? "Away" });
 const score = (m: Match) => `${m.homeScore ?? 0}–${m.awayScore ?? 0}`;
 const minute = (e: MatchEvent) => `${e.minute}${e.extraMinute ? `+${e.extraMinute}` : ""}'`;
 
-/** Meta title (absolute — no brand suffix, so the keywords fit Google's ~60 chars). */
+/** "2–1", or "1–1 (4–3 pens)" when a shootout settled it. */
+const result = (m: Match) =>
+  m.homePenalty != null && m.awayPenalty != null ? `${score(m)} (${m.homePenalty}–${m.awayPenalty} pens)` : score(m);
+
+/**
+ * Meta title (absolute — no brand suffix, so the keywords fit Google's ~60 chars).
+ * Shaped like the searches that reach these pages: "x vs y stats", "x vs y
+ * lineups", "x vs y timeline" ranked around 10th with a 0% click rate while the
+ * title said "X 2–1 Y: goals, highlights & stats" (audit 2026-11-28, SEO-07).
+ */
 export function seoMatchTitle(m: Match): string {
   const { home, away } = names(m);
   const comp = m.competition?.name ?? "";
   switch (m.status) {
     case "finished":
-      return `${home} ${score(m)} ${away}: goals, highlights & stats | ${comp}`;
+      return `${home} vs ${away} ${result(m)}: stats, lineups & timeline (${shortDate(m.kickoffUtc)})`;
     case "live":
     case "ht":
-      return `${home} ${score(m)} ${away} LIVE: score & updates | ${comp}`;
+      return `${home} vs ${away} LIVE ${score(m)}: score, stats & lineups | ${comp}`;
     case "postponed":
       return `${home} vs ${away} postponed | ${comp}`;
     case "scheduled":
-      return `${home} vs ${away}: kick-off time, team news & lineups (${dayMonth(m.kickoffUtc)})`;
+      return `${home} vs ${away}: kick-off time, team news & lineups (${shortDate(m.kickoffUtc)})`;
     default:
       return `${home} vs ${away} | ${comp}`;
   }
 }
 
-export function seoMatchDescription(m: Match): string {
+/** `events` (when known) puts the goalscorers into a finished match's description. */
+export function seoMatchDescription(m: Match, events: MatchEvent[] = []): string {
   const { home, away } = names(m);
   const comp = m.competition?.name ?? "football";
   switch (m.status) {
-    case "finished":
-      return `${home} ${score(m)} ${away} in the ${comp} on ${longDate(m.kickoffUtc)}: goalscorers, official highlights, lineups, match stats and the updated table.`;
+    case "finished": {
+      const goals = goalEvents(m, events)
+        .sort((x, y) => x.minute - y.minute || (x.extraMinute ?? 0) - (y.extraMinute ?? 0))
+        .filter((e) => e.playerName)
+        .map((e) => `${e.playerName} ${minute(e)}${e.type === "own_goal" ? " (og)" : ""}`);
+      const scorers = goals.length ? ` Goals: ${goals.slice(0, 5).join(", ")}${goals.length > 5 ? " and more" : ""}.` : "";
+      return `${home} ${result(m)} ${away}, ${comp}, ${longDate(m.kickoffUtc)}.${scorers} Full lineups, match stats and timeline.`;
+    }
     case "live":
     case "ht":
       return `Follow ${home} vs ${away} live: score, goals, cards, lineups and stats as they happen in the ${comp}, updated every 30 seconds.`;

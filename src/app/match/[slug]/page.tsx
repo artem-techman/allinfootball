@@ -39,11 +39,14 @@ export async function generateMetadata({
   const match = id ? await loadMatch(id) : undefined;
   // notFound() here (metadata is blocking — htmlLimitedBots) gives unknown ids a
   // real 404 status instead of a 200 "soft 404".
-  if (!match) notFound();
+  if (!match || !id) notFound();
+  // Goalscorers for the description, from the archive only (already read by
+  // loadMatch and react-cached: no extra query, never a provider call).
+  const scorers = match.status === "finished" ? ((await readArchivedMatch(id))?.details?.events ?? []) : [];
   return buildMetadata({
     title: seoMatchTitle(match),
     absoluteTitle: true,
-    description: seoMatchDescription(match),
+    description: seoMatchDescription(match, scorers),
     path: `/match/${canonicalMatchSlug(match, slug)}`,
     // og:image comes from ./opengraph-image.tsx (per-match score card).
     image: "file",

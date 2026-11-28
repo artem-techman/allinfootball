@@ -146,6 +146,8 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
     };
   }, [polling, match.id]);
 
+  // Section headings carry the words people search: "x vs y lineups / stats / timeline".
+  const fixtureName = `${match.homeTeam?.name ?? "Home"} vs ${match.awayTeam?.name ?? "Away"}`;
   const homeStats = useMemo(() => stats.find((s) => s.teamId === match.homeTeamId), [stats, match.homeTeamId]);
   const awayStats = useMemo(() => stats.find((s) => s.teamId === match.awayTeamId), [stats, match.awayTeamId]);
 
@@ -193,6 +195,7 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
         {tab === "summary" && (
           <>
             {match.status === "finished" && <PotmVote match={match} />}
+            <h2 className="sr-only">{fixtureName} timeline: goals, cards and substitutions</h2>
             <EventTimeline events={events} match={match} />
           </>
         )}
@@ -202,9 +205,11 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
             lineups", "x vs y stats") and AI assistants read them without running
             JavaScript. The other tabs render only when opened. */}
         <div role="tabpanel" hidden={tab !== "lineups"}>
+          <h2 className="sr-only">{fixtureName} lineups</h2>
           <LineupsView lineups={lineups} match={match} events={events} />
         </div>
         <div role="tabpanel" hidden={tab !== "stats"}>
+          <h2 className="sr-only">{fixtureName} match stats</h2>
           <StatsView home={homeStats} away={awayStats} />
         </div>
         {tab === "highlights" && <HighlightsTab highlight={bundle.highlight} status={match.status} />}

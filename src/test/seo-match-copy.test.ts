@@ -14,9 +14,19 @@ const res = (id: number, h: number, a: number, homeId: number, awayId: number): 
 
 describe("match SEO copy", () => {
   it("titles follow the search intent of each state", () => {
-    expect(seoMatchTitle(m())).toBe("Paris Saint Germain vs Barcelona: kick-off time, team news & lineups (21 Oct)");
-    expect(seoMatchTitle(m({ status: "live", homeScore: 1, awayScore: 0 }))).toContain("1–0 Barcelona LIVE");
-    expect(seoMatchTitle(m({ status: "finished", homeScore: 2, awayScore: 1 }))).toBe("Paris Saint Germain 2–1 Barcelona: goals, highlights & stats | UEFA Champions League");
+    expect(seoMatchTitle(m())).toBe("Paris Saint Germain vs Barcelona: kick-off time, team news & lineups (21 Oct 2026)");
+    expect(seoMatchTitle(m({ status: "live", homeScore: 1, awayScore: 0 }))).toContain("Paris Saint Germain vs Barcelona LIVE 1–0");
+    expect(seoMatchTitle(m({ status: "finished", homeScore: 2, awayScore: 1 }))).toBe("Paris Saint Germain vs Barcelona 2–1: stats, lineups & timeline (21 Oct 2026)");
+    expect(seoMatchTitle(m({ status: "finished", homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 }))).toContain("vs Barcelona 1–1 (4–3 pens): stats");
+  });
+  it("a finished match's description names the scorers, the year, and no shootout kicks", () => {
+    const ev = (type: MatchEvent["type"], minute: number, playerName: string) => ({ type, minute, playerName }) as MatchEvent;
+    const done = m({ status: "finished", homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 });
+    const d = seoMatchDescription(done, [ev("goal", 70, "Dembélé"), ev("own_goal", 12, "Araujo"), ev("penalty", 120, "Hakimi")]);
+    expect(d).toBe(
+      "Paris Saint Germain 1–1 (4–3 pens) Barcelona, UEFA Champions League, Wednesday 21 October 2026. Goals: Araujo 12' (og), Dembélé 70'. Full lineups, match stats and timeline.",
+    );
+    expect(seoMatchDescription(m({ status: "finished", homeScore: 0, awayScore: 0 }))).not.toContain("Goals:");
   });
   it("descriptions carry UK kick-off time and land in Google's length range", () => {
     const d = seoMatchDescription(m());

@@ -113,6 +113,16 @@ let budgetWarned = false;
 let budgetWarned80 = false;
 
 /**
+ * How long one provider request may take. Without a limit a hung connection
+ * hung the page, and every other caller waiting on the same cache key with it
+ * (audit 2026-11-28, BUG-01). A timeout throws like any other failure, so the
+ * cache layer answers with its last-good copy.
+ */
+const PROVIDER_TIMEOUT_MS = 8_000;
+/** The free /status read is awaited before every call, so it gets less. */
+const STATUS_TIMEOUT_MS = 4_000;
+
+/**
  * Retries for the PER-MINUTE rate limit (HTTP 200 + errors.rateLimit), separate
  * from the HTTP 429/5xx retry budget. Kept small so a genuinely saturated minute
  * degrades to last-good cache quickly rather than hanging a page.
@@ -134,6 +144,7 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
     const res = await fetch(`${BASE_URL}/status`, {
       headers: { "x-apisports-key": key },
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
     });
     if (!res.ok) {
       lastStatusProblem = `HTTP ${res.status}`;
@@ -298,6 +309,7 @@ async function apiGet<T>(
       ...(bypassCache || revalidate == null
         ? { cache: "no-store" as const }
         : { next: { revalidate } }),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
 
     if (res.ok) {

@@ -50,10 +50,15 @@ describe("calendarPollDelay (when the match list refreshes)", async () => {
     expect(calendarPollDelay([at("2026-11-28T14:00:00Z", "ht")], now)).toBe(30_000);
   });
 
-  it("sleeps until five minutes before the next kick-off, ten minutes at most", () => {
+  it("sleeps, without polling, until five minutes before the next kick-off", () => {
     // 15:00 is ten minutes away: wake at 14:55.
     expect(calendarPollDelay([at("2026-11-28T12:30:00Z", "finished"), at("2026-11-28T15:00:00Z", "scheduled")], now)).toBe(5 * 60_000);
-    expect(calendarPollDelay([at("2026-11-28T20:00:00Z", "scheduled")], now)).toBe(10 * 60_000);
+    // 20:00 is 5h10 away: one sleep of 5h05, no requests in between.
+    expect(calendarPollDelay([at("2026-11-28T20:00:00Z", "scheduled")], now)).toBe(305 * 60_000);
+  });
+
+  it("does not watch a date whose next kick-off is more than a day away", () => {
+    expect(calendarPollDelay([at("2026-12-26T15:00:00Z", "scheduled")], now)).toBeNull();
   });
 
   it("polls at the live rate when a kick-off is due but not flipped yet", () => {

@@ -284,16 +284,16 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       const ctx = await detailContext(id);
       if (ctx.kind === "none") return [];
       if (ctx.kind === "window") return ctx.bundle?.events ?? inner.getEvents(id, TTL.live);
-      // Events may be empty for a real match; an archive row is the answer either way.
-      return (await archivedDetails(id))?.events ?? inner.getEvents(id);
+      // An empty archived list means that call failed when the match was saved
+      // (the archive is written once): ask the provider instead of serving "none".
+      const saved = (await archivedDetails(id))?.events;
+      return saved?.length ? saved : inner.getEvents(id);
     },
 
     async getLineups(id) {
       const ctx = await detailContext(id);
       if (ctx.kind === "none") return [];
       if (ctx.kind === "window") return ctx.bundle?.lineups ?? inner.getLineups(id, TTL.lineups);
-      // An empty archived list means that call failed when the match was saved
-      // (the archive is written once): ask the provider instead of serving "none".
       const saved = (await archivedDetails(id))?.lineups;
       return saved?.length ? saved : inner.getLineups(id);
     },

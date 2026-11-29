@@ -15,6 +15,7 @@ const UK = "Europe/London";
 const fmt = (iso: string, opts: Intl.DateTimeFormatOptions) => new Intl.DateTimeFormat("en-GB", { timeZone: UK, ...opts }).format(new Date(iso));
 // Dates carry the year: a match page lives for seasons, and "on Monday 15
 // September" on last season's page read as this season's (audit 2026-11-28).
+const dayMonth = (iso: string) => fmt(iso, { day: "numeric", month: "short" }); // "21 Oct"
 const shortDate = (iso: string) => fmt(iso, { day: "numeric", month: "short", year: "numeric" }); // "21 Oct 2026"
 const longDate = (iso: string) => `${fmt(iso, { weekday: "long" })} ${fmt(iso, { day: "numeric", month: "long", year: "numeric" })}`; // "Tuesday 21 October 2026"
 const ukTime = (iso: string) => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false }); // "20:00"
@@ -26,25 +27,34 @@ const minute = (e: MatchEvent) => `${e.minute}${e.extraMinute ? `+${e.extraMinut
 const result = (m: Match) =>
   m.homePenalty != null && m.awayPenalty != null ? `${score(m)} (${m.homePenalty}–${m.awayPenalty} pens)` : score(m);
 
+/** Google shows roughly this much of a title; the rest is cut. */
+const TITLE_ROOM = 65;
+const DESCRIPTION_ROOM = 160;
+
 /**
  * Meta title (absolute — no brand suffix, so the keywords fit Google's ~60 chars).
  * Shaped like the searches that reach these pages: "x vs y stats", "x vs y
  * lineups", "x vs y timeline" ranked around 10th with a 0% click rate while the
  * title said "X 2–1 Y: goals, highlights & stats" (audit 2026-11-28, SEO-07).
+ * The keywords come first; the date is added only when it still fits.
  */
 export function seoMatchTitle(m: Match): string {
   const { home, away } = names(m);
   const comp = m.competition?.name ?? "";
   switch (m.status) {
     case "finished":
-      return `${home} vs ${away} ${result(m)}: stats, lineups & timeline (${shortDate(m.kickoffUtc)})`;
+    {
+      const core = `${home} vs ${away} ${result(m)}: stats, lineups & timeline`;
+      const dated = `${core} (${shortDate(m.kickoffUtc)})`;
+      return dated.length <= TITLE_ROOM ? dated : core;
+    }
     case "live":
     case "ht":
       return `${home} vs ${away} LIVE ${score(m)}: score, stats & lineups | ${comp}`;
     case "postponed":
       return `${home} vs ${away} postponed | ${comp}`;
     case "scheduled":
-      return `${home} vs ${away}: kick-off time, team news & lineups (${shortDate(m.kickoffUtc)})`;
+      return `${home} vs ${away}: kick-off time, team news & lineups (${dayMonth(m.kickoffUtc)})`;
     default:
       return `${home} vs ${away} | ${comp}`;
   }
@@ -60,8 +70,20 @@ export function seoMatchDescription(m: Match, events: MatchEvent[] = []): string
         .sort((x, y) => x.minute - y.minute || (x.extraMinute ?? 0) - (y.extraMinute ?? 0))
         .filter((e) => e.playerName)
         .map((e) => `${e.playerName} ${minute(e)}${e.type === "own_goal" ? " (og)" : ""}`);
-      const scorers = goals.length ? ` Goals: ${goals.slice(0, 5).join(", ")}${goals.length > 5 ? " and more" : ""}.` : "";
-      return `${home} ${result(m)} ${away}, ${comp}, ${longDate(m.kickoffUtc)}.${scorers} Full lineups, match stats and timeline.`;
+      const lead = `${home} ${result(m)} ${away}, ${comp}, ${longDate(m.kickoffUtc)}.`;
+      const tail = " Full lineups, match stats and timeline.";
+      // As many scorers as fit in what Google shows, never one cut in half. The
+      // closing sentence is the part that may fall off the end.
+      let shown = 0;
+      const scorers = () => (shown ? ` Goals: ${goals.slice(0, shown).join(", ")}${shown < goals.length ? " and more" : ""}.` : "");
+      while (shown < goals.length) {
+        shown += 1;
+        if ((lead + scorers()).length > DESCRIPTION_ROOM) {
+          shown -= 1;
+          break;
+        }
+      }
+      return lead + scorers() + tail;
     }
     case "live":
     case "ht":

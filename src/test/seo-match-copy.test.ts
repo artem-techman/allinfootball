@@ -14,10 +14,15 @@ const res = (id: number, h: number, a: number, homeId: number, awayId: number): 
 
 describe("match SEO copy", () => {
   it("titles follow the search intent of each state", () => {
-    expect(seoMatchTitle(m())).toBe("Paris Saint Germain vs Barcelona: kick-off time, team news & lineups (21 Oct 2026)");
+    expect(seoMatchTitle(m())).toBe("Paris Saint Germain vs Barcelona: kick-off time, team news & lineups (21 Oct)");
     expect(seoMatchTitle(m({ status: "live", homeScore: 1, awayScore: 0 }))).toContain("Paris Saint Germain vs Barcelona LIVE 1–0");
-    expect(seoMatchTitle(m({ status: "finished", homeScore: 2, awayScore: 1 }))).toBe("Paris Saint Germain vs Barcelona 2–1: stats, lineups & timeline (21 Oct 2026)");
-    expect(seoMatchTitle(m({ status: "finished", homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 }))).toContain("vs Barcelona 1–1 (4–3 pens): stats");
+    // The date is added when the title still fits what Google shows; long names keep the keywords instead.
+    const short = { homeTeam: { id: 496, slug: "juventus-496", name: "Juventus" }, awayTeam: { id: 492, slug: "napoli-492", name: "Napoli" } };
+    expect(seoMatchTitle(m({ ...short, status: "finished", homeScore: 2, awayScore: 0 }))).toBe("Juventus vs Napoli 2–0: stats, lineups & timeline (21 Oct 2026)");
+    expect(seoMatchTitle(m({ status: "finished", homeScore: 2, awayScore: 1 }))).toBe("Paris Saint Germain vs Barcelona 2–1: stats, lineups & timeline");
+    expect(seoMatchTitle(m({ status: "finished", homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 }))).toBe(
+      "Paris Saint Germain vs Barcelona 1–1 (4–3 pens): stats, lineups & timeline",
+    );
   });
   it("a finished match's description names the scorers, the year, and no shootout kicks", () => {
     const ev = (type: MatchEvent["type"], minute: number, playerName: string) => ({ type, minute, playerName }) as MatchEvent;
@@ -27,6 +32,11 @@ describe("match SEO copy", () => {
       "Paris Saint Germain 1–1 (4–3 pens) Barcelona, UEFA Champions League, Wednesday 21 October 2026. Goals: Araujo 12' (og), Dembélé 70'. Full lineups, match stats and timeline.",
     );
     expect(seoMatchDescription(m({ status: "finished", homeScore: 0, awayScore: 0 }))).not.toContain("Goals:");
+    // A goal-fest lists the scorers that fit and says there were more; nothing is cut mid-name.
+    const many = Array.from({ length: 9 }, (_, i) => ev("goal", 10 + i * 9, `Scorer Number${i + 1}`));
+    const long = seoMatchDescription(m({ status: "finished", homeScore: 5, awayScore: 4 }), many);
+    expect(long.split(" Full lineups")[0].length).toBeLessThanOrEqual(160);
+    expect(long).toMatch(/Goals: Scorer Number1 10'.* and more\. Full lineups/);
   });
   it("descriptions carry UK kick-off time and land in Google's length range", () => {
     const d = seoMatchDescription(m());

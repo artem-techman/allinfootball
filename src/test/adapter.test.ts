@@ -11,6 +11,8 @@ import {
   mapOdds,
   mapFixtures,
   mapPlayerProfile,
+  inTimeoutCooldown,
+  noteTimeout,
   mergeLiveSources,
   fixLegacyEvents,
   decodeName,
@@ -477,5 +479,16 @@ describe("mapPlayerProfile (a player's club season)", () => {
     expect(mapPlayerProfile(raw).stats.rating).toBeCloseTo(7.3, 5);
     const unrated = { ...raw, statistics: [raw.statistics[3]] };
     expect(mapPlayerProfile(unrated).stats.rating).toBeUndefined();
+  });
+});
+
+describe("timeout cool-down (a slow provider is not hammered)", () => {
+  it("pauses a request for 30s after it timed out, then lets it through again", () => {
+    const t0 = 1_800_000_000_000;
+    expect(inTimeoutCooldown("/fixtures?ids=1-2", t0)).toBe(false);
+    noteTimeout("/fixtures?ids=1-2", t0);
+    expect(inTimeoutCooldown("/fixtures?ids=1-2", t0 + 29_000)).toBe(true);
+    expect(inTimeoutCooldown("/fixtures?live=all", t0 + 1_000)).toBe(false); // other requests are unaffected
+    expect(inTimeoutCooldown("/fixtures?ids=1-2", t0 + 30_001)).toBe(false);
   });
 });

@@ -255,7 +255,46 @@ export async function isCrawlerRequest(): Promise<boolean> {
   }
 }
 
+/**
+ * Requests that just timed out, and when each may be tried again (per instance).
+ * Without this, a provider answering in 10 s had every 8 s attempt thrown away
+ * and repeated by the next caller, spending quota for no answer; during the
+ * pause callers get their last-good copy at once. Pure helpers, exported for tests.
+ */
+const TIMEOUT_COOLDOWN_MS = 30_000;
+const timedOutUntil = new Map<string, number>();
+
+export function inTimeoutCooldown(key: string, now = Date.now()): boolean {
+  const until = timedOutUntil.get(key);
+  if (until == null) return false;
+  if (until > now) return true;
+  timedOutUntil.delete(key);
+  return false;
+}
+
+export function noteTimeout(key: string, now = Date.now()): void {
+  if (timedOutUntil.size > 500) timedOutUntil.clear(); // bounded memory
+  timedOutUntil.set(key, now + TIMEOUT_COOLDOWN_MS);
+}
+
+const isTimeout = (err: unknown) => err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+
 async function apiGet<T>(
+  path: string,
+  params: Record<string, string | number> = {},
+  opts: { revalidate?: number; maxRetries?: number; priority?: CallPriority } = {},
+): Promise<RawEnvelope<T>> {
+  const key = `${path}?${Object.entries(params).map(([k, v]) => `${k}=${v}`).join("&")}`;
+  if (inTimeoutCooldown(key)) throw new Error(`API-Football ${path}: timed out moments ago, pausing before the next attempt`);
+  try {
+    return await apiGetNow<T>(path, params, opts);
+  } catch (err) {
+    if (isTimeout(err)) noteTimeout(key);
+    throw err;
+  }
+}
+
+async function apiGetNow<T>(
   path: string,
   params: Record<string, string | number> = {},
   opts: { revalidate?: number; maxRetries?: number; priority?: CallPriority } = {},

@@ -29,10 +29,11 @@ export function hasShootout(m: Match): boolean {
  * each had their own copy without it (audit 2026-11-28, BUG-07).
  *
  * A penalty at 120' can also be a real one, scored in extra-time stoppage before
- * the shootout. The score settles it: as many of those late penalties are kept,
- * earliest first, as the score after extra time still needs.
+ * the shootout. It is kept only when both signs agree: it carries stoppage
+ * minutes (120+2', which shootout kicks don't), and the score after extra time
+ * still needs a goal. Anything less certain is treated as a shootout kick.
  */
-export function goalEvents<E extends Pick<MatchEvent, "type" | "minute">>(
+export function goalEvents<E extends Pick<MatchEvent, "type" | "minute" | "extraMinute">>(
   m: Pick<Match, "homePenalty" | "awayPenalty" | "homeScore" | "awayScore">,
   events: E[],
 ): E[] {
@@ -41,7 +42,7 @@ export function goalEvents<E extends Pick<MatchEvent, "type" | "minute">>(
   const late = (e: E) => e.type === "penalty" && e.minute >= 120;
   const certain = goals.filter((e) => !late(e)).length;
   let missing = m.homeScore != null && m.awayScore != null ? Math.max(0, m.homeScore + m.awayScore - certain) : 0;
-  return goals.filter((e) => !late(e) || missing-- > 0);
+  return goals.filter((e) => !late(e) || (Boolean(e.extraMinute) && missing-- > 0));
 }
 
 /** The live clock as fans read it: "67'", "90+3'", or "LIVE" before the first tick. */

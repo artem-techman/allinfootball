@@ -54,10 +54,22 @@ export default async function PlayerPage({ params }: { params: Promise<{ slug: s
   const canonical = entitySlug(profile.player.name, id);
   if (canonical !== slug) permanentRedirect(`/player/${canonical}`);
 
+  // Link the club only when it has a page: players who moved to a club outside
+  // our competitions linked to a 404 (audit 2026-11-28, SEO-11). Read from the
+  // saved fixture index, so it costs no provider request.
+  const teamLinkable = profile.teamId
+    ? (
+        await Promise.all([
+          provider.getTeamFixtures(profile.teamId, { last: 1 }).catch(() => []),
+          provider.getTeamFixtures(profile.teamId, { next: 1 }).catch(() => []),
+        ])
+      ).some((list) => list.length > 0)
+    : false;
+
   return (
     <AppShell>
       <JsonLd data={person(profile, canonical)} />
-      <PlayerProfileView profile={profile} />
+      <PlayerProfileView profile={profile} teamLinkable={teamLinkable} />
     </AppShell>
   );
 }

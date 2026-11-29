@@ -25,6 +25,9 @@ export async function GET(request: Request) {
   try {
     return NextResponse.json(await runTelegram());
   } catch (err) {
+    // Log it: nobody reads a cron's response body, so four failed runs in a row
+    // left no trace of why (audit 2026-11-28, BUG-14).
+    console.error("[cron:telegram] failed:", err);
     return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
   }
 }

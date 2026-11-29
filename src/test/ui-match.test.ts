@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { defaultTab, parseTab } from "@/components/match/matchTabs";
 import { tickMinute, periodCap } from "@/components/primitives/liveClock";
 import { pitchName } from "@/components/match/pitchName";
-import { liveMinuteLabel } from "@/lib/utils/match";
+import { goalEvents, liveMinuteLabel } from "@/lib/utils/match";
 import type { Lineup, MatchStats } from "@/lib/providers/types";
 
 const stats = [{ matchId: 1, teamId: 10, shots: 3 }] as MatchStats[];
@@ -91,5 +91,33 @@ describe("pitchName (B33)", () => {
 
   it("doesn't mistake a capitalised first name for a particle", () => {
     expect(pitchName("Ben White")).toBe("White");
+  });
+});
+
+describe("goalEvents (the goals that count towards the score)", () => {
+  const ev = (type: string, minute: number) => ({ type, minute }) as { type: "goal" | "penalty" | "own_goal" | "yellow"; minute: number; extraMinute?: number };
+  const events = [ev("goal", 12), ev("yellow", 30), ev("penalty", 88), ev("own_goal", 101), ev("penalty", 120), ev("penalty", 120), ev("penalty", 120)];
+
+  it("drops shootout kicks when the tie went to penalties", () => {
+    const counted = goalEvents({ homePenalty: 4, awayPenalty: 3 }, events);
+    expect(counted.map((e) => `${e.type}@${e.minute}`)).toEqual(["goal@12", "penalty@88", "own_goal@101"]);
+  });
+
+  it("keeps a real penalty from extra-time stoppage only when the minute and the score both say so", () => {
+    const stoppage = { type: "penalty", minute: 120, extraMinute: 1 } as const;
+    // 2–2 after extra time (a penalty at 120+1'), then 4–3 on penalties.
+    const tie = [ev("goal", 30), ev("goal", 75), ev("goal", 118), stoppage, ev("penalty", 120), ev("penalty", 120)];
+    const counted = goalEvents({ homeScore: 2, awayScore: 2, homePenalty: 4, awayPenalty: 3 }, tie);
+    expect(counted).toHaveLength(4);
+    expect(counted[3]).toBe(stoppage);
+    // The feed is missing a goal (3 of 4 known): a plain 120' kick is still never promoted to a goal.
+    expect(goalEvents({ homeScore: 2, awayScore: 2, homePenalty: 4, awayPenalty: 3 }, [ev("goal", 30), ev("goal", 75), ev("goal", 118), ev("penalty", 120)])).toHaveLength(3);
+    // The score is already accounted for: even a 120+1' penalty is not added on top.
+    expect(goalEvents({ homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 }, [ev("goal", 30), ev("goal", 75), stoppage])).toHaveLength(2);
+  });
+
+  it("keeps a late penalty when there was no shootout", () => {
+    expect(goalEvents({}, events)).toHaveLength(6);
+    expect(goalEvents({}, [ev("penalty", 120)])).toHaveLength(1);
   });
 });

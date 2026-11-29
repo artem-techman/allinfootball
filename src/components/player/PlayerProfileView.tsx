@@ -4,7 +4,7 @@ import { Crest } from "@/components/primitives/Crest";
 import { entitySlug } from "@/lib/utils/slug";
 
 /** Player profile (CLAUDE.md section 8): header + season stat tiles. */
-export function PlayerProfileView({ profile }: { profile: PlayerProfile }) {
+export function PlayerProfileView({ profile, teamLinkable = true }: { profile: PlayerProfile; teamLinkable?: boolean }) {
   const { player, stats } = profile;
   const photo = profile.photo ?? `https://media.api-sports.io/football/players/${player.id}.png`;
   const meta = [profile.teamName, player.position, player.nationality].filter(Boolean).join(" · ");
@@ -34,7 +34,7 @@ export function PlayerProfileView({ profile }: { profile: PlayerProfile }) {
           <p className="mt-1 text-meta text-text-muted">
             {[profile.age ? `Age ${profile.age}` : null, profile.height, profile.weight].filter(Boolean).join(" · ")}
           </p>
-          {profile.teamName && profile.teamId && (
+          {profile.teamName && profile.teamId && teamLinkable && (
             <Link
               href={`/team/${entitySlug(profile.teamName, profile.teamId)}`}
               className="mt-2 inline-flex items-center gap-1.5 text-meta font-semibold text-text-primary hover:text-accent-lime"
@@ -42,6 +42,13 @@ export function PlayerProfileView({ profile }: { profile: PlayerProfile }) {
               <Crest src={`https://media.api-sports.io/football/teams/${profile.teamId}.png`} name={profile.teamName} size={16} />
               {profile.teamName}
             </Link>
+          )}
+          {/* A club outside our competitions has no team page: name it, don't link it. */}
+          {profile.teamName && profile.teamId && !teamLinkable && (
+            <p className="mt-2 inline-flex items-center gap-1.5 text-meta font-semibold text-text-primary">
+              <Crest src={`https://media.api-sports.io/football/teams/${profile.teamId}.png`} name={profile.teamName} size={16} />
+              {profile.teamName}
+            </p>
           )}
         </div>
       </header>

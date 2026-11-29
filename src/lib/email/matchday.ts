@@ -1,4 +1,5 @@
 import type { Lineup, Match, MatchEvent } from "@/lib/providers/types";
+import { goalEvents } from "@/lib/utils/match";
 import { escapeHtml, layout, SITE_URL } from "./index";
 
 /**
@@ -54,7 +55,7 @@ export function preMatchEmail(clubName: string, m: Match, lineups: Lineup[], uns
 
 /** "Haaland 23', 67' (P)" per team; own goals credited to the side that benefits. */
 export function scorersByTeam(m: Match, events: MatchEvent[]): { home: string[]; away: string[] } {
-  const goals = events.filter((e) => e.type === "goal" || e.type === "penalty" || e.type === "own_goal");
+  const goals = goalEvents(m, events);
   const sides = { home: new Map<string, string[]>(), away: new Map<string, string[]>() };
   for (const e of goals) {
     const scorerSide = e.teamId === m.homeTeamId ? "home" : "away";

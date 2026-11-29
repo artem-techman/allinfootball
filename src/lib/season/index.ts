@@ -15,7 +15,8 @@ import type { Match } from "@/lib/providers/types";
  * of those failure modes — no API call, nothing to rate-limit, nothing to go
  * stale — and API-Football labels a season by its STARTING year, which is exactly
  * what this computes:
- *   • calendar-year competitions (MLS, World Cup): the current calendar year.
+ *   • calendar-year competitions (MLS, World Cup): the current calendar year
+ *     (MLS: last year's season through January, before the new one starts).
  *   • split-year competitions (European leagues, UEFA cups, Nations League,
  *     Aug–May): the current year from August onward, else the previous year.
  */
@@ -28,7 +29,11 @@ export function seasonYearFor(comp: CompetitionConst, now: Date = new Date()): n
   // The Nations League starts in even years (2024, 2026, …) and runs to the
   // following June; odd-year autumns have no new edition.
   if (comp.slug === "nations-league") return splitYear - (((splitYear % 2) + 2) % 2);
-  if (comp.country === "USA") return year;
+  // MLS is a calendar-year league, but its season doesn't start until late
+  // February: on 1 January the new year's list is still empty, which blanked the
+  // table, scorers and fixtures and dropped every MLS URL from the sitemap. Keep
+  // showing last season through January (audit 2026-11-28, BUG-11).
+  if (comp.country === "USA") return now.getUTCMonth() === 0 ? year - 1 : year;
   return splitYear;
 }
 
@@ -40,9 +45,17 @@ export function previousSeasonYear(comp: CompetitionConst, now: Date = new Date(
   return current - 1;
 }
 
-/** Seasons we serve for a competition: the current one and the one before. */
+/**
+ * Seasons we serve for a competition: the current one and the one before. In
+ * January MLS still displays last season (see seasonYearFor), but the new
+ * season's schedule is usually out by then, so that list is served as well:
+ * without it the opening fixtures stayed hidden until 1 February.
+ */
 export function allowedSeasons(comp: CompetitionConst, now: Date = new Date()): number[] {
-  return [seasonYearFor(comp, now), previousSeasonYear(comp, now)];
+  const seasons = [seasonYearFor(comp, now), previousSeasonYear(comp, now)];
+  // Appended, so the first entry is always the displayed season.
+  if (comp.country === "USA" && now.getUTCMonth() === 0) seasons.push(now.getUTCFullYear());
+  return seasons;
 }
 
 /** Async wrapper so existing `await` / `.then()` call sites keep working. */

@@ -9,6 +9,10 @@ import { EmptyState } from "@/components/primitives/EmptyState";
 import { ErrorBanner } from "@/components/primitives/ErrorBanner";
 import { DateStrip } from "./DateStrip";
 import { FilterTabs, type CalendarFilter } from "./FilterTabs";
+import { calendarPollDelay } from "./pollDelay";
+
+/** The longest the list's timer sleeps before re-reading the clock. */
+const WAKE_MS = 60_000;
 
 /** Order index so groups render with Premier League first (CLAUDE.md section 8). */
 const ORDER = new Map(COMPETITIONS.map((c, i) => [c.leagueId, i]));
@@ -16,7 +20,7 @@ const ORDER = new Map(COMPETITIONS.map((c, i) => [c.leagueId, i]));
 /**
  * Match calendar (CLAUDE.md section 8): date strip + filter tabs, fixtures
  * grouped by competition (Premier League first), and auto-refresh while any
- * match is live. SSR provides the first paint via `initialMatches`; the client
+ * match is live or still to kick off. SSR provides the first paint via `initialMatches`; the client
  * polls /api/fixtures for live updates. Scoped to the nine competitions.
  */
 export function MatchCalendar({
@@ -36,11 +40,11 @@ export function MatchCalendar({
     setMatches(initialMatches);
   }, [initialMatches, dateKey]);
 
-  // Poll for live updates while any fixture on this date is in play.
+  // Refresh while anything on this date is in play or still to kick off: every
+  // 30s around and during matches, a longer sleep while the next one is far off.
   useEffect(() => {
     let cancelled = false;
-    const anyLive = matches.some((m) => m.status === "live" || m.status === "ht");
-    if (!anyLive) return;
+    if (calendarPollDelay(matches, Date.now()) == null) return;
 
     async function tick() {
       // Hidden tabs don't poll (quota protection); resumes on foreground below.
@@ -57,7 +61,8 @@ export function MatchCalendar({
       } catch {
         if (!cancelled) setDelayed(true);
       } finally {
-        if (!cancelled) timer.current = setTimeout(tick, 30_000);
+        // Reached only when the list didn't change (a change re-runs this effect).
+        if (!cancelled) arm();
       }
     }
     function onVisibilityChange() {
@@ -65,7 +70,15 @@ export function MatchCalendar({
       if (timer.current) clearTimeout(timer.current);
       tick();
     }
-    timer.current = setTimeout(tick, 30_000);
+    // One long timer would oversleep if the computer does (timers don't count
+    // time asleep): wake at least once a minute, re-read the clock, and only
+    // fetch when a refresh is actually due.
+    function arm() {
+      const wait = calendarPollDelay(matches, Date.now());
+      if (wait == null) return;
+      timer.current = setTimeout(wait <= WAKE_MS ? tick : arm, Math.max(Math.min(wait, WAKE_MS), 1_000));
+    }
+    arm();
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       cancelled = true;

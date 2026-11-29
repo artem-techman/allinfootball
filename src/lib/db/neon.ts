@@ -1,4 +1,5 @@
 import "server-only";
+import { createHash } from "node:crypto";
 import { neon } from "@neondatabase/serverless";
 import postgres from "postgres";
 
@@ -15,6 +16,9 @@ import postgres from "postgres";
  * a tagged-template query returning rows, plus .query() for raw DDL.
  * Server-side only; on Supabase every table has row-level security switched on
  * with no policies, so the public Data API (anon key) can't read or write them.
+ * (Two July leftovers broke that rule until 2026-11-28: live_snapshot and
+ * match_archive still had "anon: ALL" policies from when the site wrote through
+ * the Data API. Dropped by migration sec01_close_public_access_to_live_and_archive.)
  * `db()` returns null when no URL is set so callers degrade gracefully.
  */
 
@@ -251,9 +255,34 @@ let schemaReady: Promise<boolean> | null = null;
 /** The last database setup error, for the private health check. */
 export let lastDbError: string | null = null;
 
+/**
+ * A fingerprint of SCHEMA. Once a database has recorded it (schema_applied),
+ * server starts skip the statements: running all of them on every cold start
+ * cost 2.5 s on average and up to two minutes when their table locks queued
+ * behind live queries — 76% of all database time (audit 2026-11-28, PERF-01).
+ * Any edit to SCHEMA changes the fingerprint, so it is applied once more.
+ */
+const SCHEMA_HASH = createHash("sha256").update(SCHEMA.join("\n")).digest("hex").slice(0, 16);
+
+async function schemaAlreadyApplied(sql: Sql): Promise<boolean> {
+  try {
+    const rows = await sql`select 1 from schema_applied where hash = ${SCHEMA_HASH}`;
+    return rows.length > 0;
+  } catch {
+    return false; // first run on this database: the marker table doesn't exist yet
+  }
+}
+
 function ensureSchema(sql: Sql): Promise<boolean> {
   schemaReady ??= (async () => {
+    if (await schemaAlreadyApplied(sql)) {
+      lastDbError = null;
+      return true;
+    }
     for (const stmt of SCHEMA) await sql.query(stmt);
+    await sql.query(`create table if not exists schema_applied (hash text primary key, applied_at timestamptz not null default now())`);
+    await sql.query(`alter table public.schema_applied enable row level security`);
+    await sql`insert into schema_applied (hash) values (${SCHEMA_HASH}) on conflict (hash) do nothing`;
     lastDbError = null;
     return true;
   })().catch((err) => {

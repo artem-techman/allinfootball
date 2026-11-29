@@ -113,6 +113,16 @@ let budgetWarned = false;
 let budgetWarned80 = false;
 
 /**
+ * How long one provider request may take. Without a limit a hung connection
+ * hung the page, and every other caller waiting on the same cache key with it
+ * (audit 2026-11-28, BUG-01). A timeout throws like any other failure, so the
+ * cache layer answers with its last-good copy.
+ */
+const PROVIDER_TIMEOUT_MS = 10_000;
+/** The free /status read is awaited before every call, so it gets less. */
+const STATUS_TIMEOUT_MS = 4_000;
+
+/**
  * Retries for the PER-MINUTE rate limit (HTTP 200 + errors.rateLimit), separate
  * from the HTTP 429/5xx retry budget. Kept small so a genuinely saturated minute
  * degrades to last-good cache quickly rather than hanging a page.
@@ -134,6 +144,7 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
     const res = await fetch(`${BASE_URL}/status`, {
       headers: { "x-apisports-key": key },
       next: { revalidate: 60 },
+      signal: AbortSignal.timeout(STATUS_TIMEOUT_MS),
     });
     if (!res.ok) {
       lastStatusProblem = `HTTP ${res.status}`;
@@ -244,7 +255,47 @@ export async function isCrawlerRequest(): Promise<boolean> {
   }
 }
 
+/**
+ * Requests that just timed out, and when each may be tried again (per instance).
+ * Without this, a provider answering slower than the limit had every attempt
+ * thrown away and repeated by the next caller, spending quota for no answer;
+ * during the short pause callers get their last-good copy at once. Pure helpers,
+ * exported for tests.
+ */
+const TIMEOUT_COOLDOWN_MS = 15_000;
+const timedOutUntil = new Map<string, number>();
+
+export function inTimeoutCooldown(key: string, now = Date.now()): boolean {
+  const until = timedOutUntil.get(key);
+  if (until == null) return false;
+  if (until > now) return true;
+  timedOutUntil.delete(key);
+  return false;
+}
+
+export function noteTimeout(key: string, now = Date.now()): void {
+  if (timedOutUntil.size > 500) timedOutUntil.clear(); // bounded memory
+  timedOutUntil.set(key, now + TIMEOUT_COOLDOWN_MS);
+}
+
+const isTimeout = (err: unknown) => err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+
 async function apiGet<T>(
+  path: string,
+  params: Record<string, string | number> = {},
+  opts: { revalidate?: number; maxRetries?: number; priority?: CallPriority } = {},
+): Promise<RawEnvelope<T>> {
+  const key = `${path}?${Object.entries(params).map(([k, v]) => `${k}=${v}`).join("&")}`;
+  if (inTimeoutCooldown(key)) throw new Error(`API-Football ${path}: timed out moments ago, pausing before the next attempt`);
+  try {
+    return await apiGetNow<T>(path, params, opts);
+  } catch (err) {
+    if (isTimeout(err)) noteTimeout(key);
+    throw err;
+  }
+}
+
+async function apiGetNow<T>(
   path: string,
   params: Record<string, string | number> = {},
   opts: { revalidate?: number; maxRetries?: number; priority?: CallPriority } = {},
@@ -298,6 +349,7 @@ async function apiGet<T>(
       ...(bypassCache || revalidate == null
         ? { cache: "no-store" as const }
         : { next: { revalidate } }),
+      signal: AbortSignal.timeout(PROVIDER_TIMEOUT_MS),
     });
 
     if (res.ok) {
@@ -921,6 +973,9 @@ export function mapSquad(raw: RawSquad | undefined, teamId: number): Player[] {
 }
 
 /** Club competitions in scope — used to find a player's club among their stat lines. */
+/** National-team competitions we don't cover, recognised by name (qualifiers, continental cups, friendlies). */
+const NATIONAL_LEAGUE_NAME =
+  /(?<!club )world cup|nations league|\beuro\b|euro championship|friendlies|copa america|africa cup|asian cup|gold cup|olympics|confederations cup|finalissima/i;
 const CLUB_LEAGUE_IDS = new Set(COMPETITIONS.filter((c) => c.type !== "international").map((c) => c.leagueId));
 /** National-team competitions (World Cup, Nations League, friendlies …). */
 const NATIONAL_LEAGUE_IDS = new Set([
@@ -954,9 +1009,6 @@ export function playerDisplayName(name: string, firstname?: string | null): stri
 
 export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
   const stats = raw.statistics ?? [];
-  const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
-    stats.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
-  const ratings = stats.map((s) => Number(s.games?.rating)).filter((n) => Number.isFinite(n));
   // The provider's first entry is often the national team (Isak showed as
   // "Sweden"). The club is the entry in a club competition with the most
   // appearances; fall back to the busiest entry of any kind.
@@ -966,6 +1018,25 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
     byApps.find((s) => s.league?.id != null && CLUB_LEAGUE_IDS.has(s.league.id)) ??
     byApps.find((s) => !NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1)) ??
     byApps[0];
+  // Totals are the club season: every club competition, for every club they
+  // played for (a January move keeps both halves), and no national-team games.
+  // Summing every line put World Cup games into "2026/27" club stats (audit
+  // 2026-11-28, BUG-10). A national side is a line in a national-team
+  // competition, or one whose team is named after the player's country.
+  const national = (s: RawPlayerEnvelope["statistics"][number]) =>
+    NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1) ||
+    NATIONAL_LEAGUE_NAME.test(s.league?.name ?? "") ||
+    (raw.player.nationality != null && s.team?.name === raw.player.nationality);
+  const clubLines = stats.filter((s) => !national(s));
+  const own = clubLines.length ? clubLines : stats;
+  const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
+    own.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
+  // A competition with no rating arrives as null, and Number(null) is 0: those
+  // zeros dragged averages down to "1.58". Rated lines only, weighted by games.
+  const rated = own
+    .map((s) => ({ rating: Number(s.games?.rating), games: apps(s) || 1 }))
+    .filter((r) => Number.isFinite(r.rating) && r.rating > 0);
+  const ratedGames = rated.reduce((acc, r) => acc + r.games, 0);
   return {
     player: {
       id: raw.player.id,
@@ -997,7 +1068,7 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
       assists: sum((s) => s.goals?.assists),
       yellow: sum((s) => s.cards?.yellow),
       red: sum((s) => s.cards?.red),
-      rating: ratings.length ? ratings.reduce((a, b) => a + b, 0) / ratings.length : undefined,
+      rating: ratedGames ? rated.reduce((acc, r) => acc + r.rating * r.games, 0) / ratedGames : undefined,
     },
   };
 }

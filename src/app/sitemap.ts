@@ -12,9 +12,9 @@ const SITE = "https://myfootballtracker.com";
 const DAY = 24 * 3600_000;
 
 /**
- * Sitemap: current-season match pages (next 3 weeks first — search demand for a
- * fixture peaks in the days before kick-off, and Google needs those days to find
- * it), every team, matchday pages (last week → next month), competitions, the
+ * Sitemap: current-season match pages (results, plus fixtures in the next 3
+ * weeks — search demand for a fixture peaks in the days before kick-off, and
+ * Google needs those days to find it), every team, matchday pages (last week → next month), competitions, the
  * static pages, and every saved player who has played this season. Built from the saved season fixture lists: when a crawler
  * fetches this, no provider request is made (robots get saved data only).
  */
@@ -56,12 +56,14 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     }
   });
 
-  // Matches: soonest upcoming first, then the rest of the season ahead, then results.
+  // Matches: soonest upcoming first, then results.
   const soon = fixtures.filter((m) => m.status !== "finished" && ko(m) >= now - 3 * 3600_000 && ko(m) <= now + 21 * DAY).sort((a, b) => ko(a) - ko(b));
-  const later = fixtures.filter((m) => m.status !== "finished" && ko(m) > now + 21 * DAY).sort((a, b) => ko(a) - ko(b));
   const played = fixtures.filter((m) => m.status === "finished").sort((a, b) => ko(b) - ko(a));
   for (const m of soon) entries.push({ url: `${SITE}/match/${m.slug}`, lastModified: today, changeFrequency: "hourly", priority: 0.9 });
-  for (const m of later) entries.push({ url: `${SITE}/match/${m.slug}`, changeFrequency: "weekly", priority: 0.5 });
+  // Fixtures more than three weeks away are left out: their pages are templated
+  // previews with nothing to say yet, and Google declined to crawl them (1,127
+  // URLs sat under "Discovered, currently not indexed"; audit 2026-11-28, SEO-04).
+  // Each one enters the sitemap as its kick-off comes within 21 days.
   for (const m of played) entries.push({ url: `${SITE}/match/${m.slug}`, lastModified: fullTime(m), changeFrequency: "monthly", priority: 0.6 });
 
   // Teams: they change when the team plays.

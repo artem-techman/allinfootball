@@ -454,7 +454,7 @@ describe("crawler detection (robots never cause provider requests)", () => {
 
 describe("mapPlayerProfile (a player's club season)", () => {
   const raw = {
-    player: { id: 1, name: "A. Isak", firstname: "Alexander" },
+    player: { id: 1, name: "A. Isak", firstname: "Alexander", nationality: "Sweden" },
     statistics: [
       // The national team often comes first in the provider's list.
       { team: { id: 5, name: "Sweden" }, league: { id: 1, name: "World Cup", season: 2026 }, games: { appearences: 4, minutes: 360, rating: "7.000000" }, goals: { total: 3, assists: 0 } },
@@ -472,6 +472,21 @@ describe("mapPlayerProfile (a player's club season)", () => {
     expect(p.stats.minutes).toBe(1200);
     expect(p.stats.goals).toBe(9);
     expect(p.stats.assists).toBe(3);
+  });
+
+  it("keeps both clubs after a mid-season move, and drops qualifiers the league list doesn't know", () => {
+    const moved = {
+      ...raw,
+      statistics: [
+        ...raw.statistics,
+        { team: { id: 34, name: "Newcastle" }, league: { id: 39, name: "Premier League", season: 2026 }, games: { appearences: 6, minutes: 500, rating: "7.100000" }, goals: { total: 3, assists: 0 } },
+        { team: { id: 5, name: "Sweden" }, league: { id: 32, name: "World Cup - Qualification Europe", season: 2026 }, games: { appearences: 2, minutes: 180, rating: "6.500000" }, goals: { total: 1, assists: 0 } },
+      ],
+    };
+    const p = mapPlayerProfile(moved);
+    expect(p.teamName).toBe("Liverpool"); // the club with the most games
+    expect(p.stats.appearances).toBe(21);
+    expect(p.stats.goals).toBe(12);
   });
 
   it("averages only real ratings, weighted by games (a null rating is not a zero)", () => {

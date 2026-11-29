@@ -1014,10 +1014,15 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
     byApps.find((s) => s.league?.id != null && CLUB_LEAGUE_IDS.has(s.league.id)) ??
     byApps.find((s) => !NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1)) ??
     byApps[0];
-  // Totals are that club's season: every competition they played for it, and
-  // nothing else. Summing every line put World Cup games into "2026/27" club
-  // stats (audit 2026-11-28, BUG-10).
-  const own = main?.team?.id != null ? stats.filter((s) => s.team?.id === main.team?.id) : stats;
+  // Totals are the club season: every club competition, for every club they
+  // played for (a January move keeps both halves), and no national-team games.
+  // Summing every line put World Cup games into "2026/27" club stats (audit
+  // 2026-11-28, BUG-10). A national side is a line in a national-team
+  // competition, or one whose team is named after the player's country.
+  const national = (s: RawPlayerEnvelope["statistics"][number]) =>
+    NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1) || (raw.player.nationality != null && s.team?.name === raw.player.nationality);
+  const clubLines = stats.filter((s) => !national(s));
+  const own = clubLines.length ? clubLines : stats;
   const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
     own.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
   // A competition with no rating arrives as null, and Number(null) is 0: those

@@ -45,9 +45,17 @@ export function previousSeasonYear(comp: CompetitionConst, now: Date = new Date(
   return current - 1;
 }
 
-/** Seasons we serve for a competition: the current one and the one before. */
+/**
+ * Seasons we serve for a competition: the current one and the one before. In
+ * January MLS still displays last season (see seasonYearFor), but the new
+ * season's schedule is usually out by then, so that list is served as well:
+ * without it the opening fixtures stayed hidden until 1 February.
+ */
 export function allowedSeasons(comp: CompetitionConst, now: Date = new Date()): number[] {
-  return [seasonYearFor(comp, now), previousSeasonYear(comp, now)];
+  const seasons = [seasonYearFor(comp, now), previousSeasonYear(comp, now)];
+  // Appended, so the first entry is always the displayed season.
+  if (comp.country === "USA" && now.getUTCMonth() === 0) seasons.push(now.getUTCFullYear());
+  return seasons;
 }
 
 /** Async wrapper so existing `await` / `.then()` call sites keep working. */

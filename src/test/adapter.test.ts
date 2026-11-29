@@ -22,7 +22,7 @@ import {
   pickSeasonYear,
 } from "@/lib/providers/apiFootball";
 import { mapStatus, isInPlay } from "@/lib/providers/statusMap";
-import { seasonYearFor } from "@/lib/season";
+import { allowedSeasons, seasonYearFor } from "@/lib/season";
 import { isInScope, isQualifyingRound } from "@/lib/constants/competitions";
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -407,6 +407,11 @@ describe("seasonYearFor (date-driven current season)", () => {
     expect(seasonYearFor(MLS, new Date("2027-01-31T23:59:59Z"))).toBe(2026);
     expect(seasonYearFor(MLS, new Date("2027-02-01T00:00:00Z"))).toBe(2027);
   });
+  it("in January the upcoming MLS season is served too, so its opening fixtures show", () => {
+    expect(allowedSeasons(MLS, new Date("2027-01-20T00:00:00Z"))).toEqual([2026, 2025, 2027]);
+    expect(allowedSeasons(MLS, new Date("2027-02-01T00:00:00Z"))).toEqual([2027, 2026]);
+    expect(allowedSeasons(PL, new Date("2027-01-20T00:00:00Z"))).toEqual([2026, 2025]);
+  });
   it("the World Cup keeps its latest edition between tournaments (no blank hub on 2027-01-01)", () => {
     expect(seasonYearFor(WC, new Date("2027-01-01T00:00:00Z"))).toBe(2026);
     expect(seasonYearFor(WC, new Date("2029-12-31T00:00:00Z"))).toBe(2026);
@@ -481,13 +486,13 @@ describe("mapPlayerProfile (a player's club season)", () => {
         ...raw.statistics,
         { team: { id: 34, name: "Newcastle" }, league: { id: 39, name: "Premier League", season: 2026 }, games: { appearences: 6, minutes: 500, rating: "7.100000" }, goals: { total: 3, assists: 0 } },
         { team: { id: 5, name: "Sweden" }, league: { id: 32, name: "World Cup - Qualification Europe", season: 2026 }, games: { appearences: 2, minutes: 180, rating: "6.500000" }, goals: { total: 1, assists: 0 } },
+        // A national side whose name differs from the nationality string: caught by the competition's name.
+        { team: { id: 17, name: "South Korea" }, league: { id: 7, name: "Asian Cup", season: 2026 }, games: { appearences: 3, minutes: 270, rating: "6.000000" }, goals: { total: 5, assists: 0 } },
       ],
     };
     const p = mapPlayerProfile(moved);
     expect(p.teamName).toBe("Liverpool"); // the club with the most games
     expect(p.stats.appearances).toBe(21);
-        // A national side whose name differs from the nationality string: caught by the competition's name.
-        { team: { id: 17, name: "South Korea" }, league: { id: 7, name: "Asian Cup", season: 2026 }, games: { appearences: 3, minutes: 270, rating: "6.000000" }, goals: { total: 5, assists: 0 } },
     expect(p.stats.goals).toBe(12);
   });
 

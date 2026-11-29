@@ -47,5 +47,10 @@ describe("safeNext", () => {
     expect(safeNext("/\n/evil.example")).toBe("/my-club");
     expect(safeNext("/\r//evil.example")).toBe("/my-club");
     expect(safeNext("/match/a-b-1?tab=stats")).toBe("/match/a-b-1?tab=stats");
+    // Dot segments normalise away and left "//evil.example" behind.
+    for (const raw of ["/.//evil.example", "/..//evil.example", "/a/..//evil.example", "/%2e//evil.example", "/./%2e%2e//evil.example/x?y=1"]) {
+      expect(safeNext(raw)).toBe("/my-club");
+    }
+    expect(safeNext("/a/../pep")).toBe("/pep");
   });
 });

@@ -101,7 +101,12 @@ export function safeNext(raw: string | null | undefined): string {
   try {
     const base = "https://myfootballtracker.com";
     const url = new URL(raw, base);
-    return url.origin === base ? `${url.pathname}${url.search}` : fallback;
+    if (url.origin !== base) return fallback;
+    // Dot segments collapse during parsing: "/.//evil.example" keeps our origin,
+    // but its normalised path is "//evil.example", which a browser reads as
+    // another site. Check the value we actually hand back.
+    const out = `${url.pathname}${url.search}`;
+    return !out.startsWith("//") && new URL(out, base).origin === base ? out : fallback;
   } catch {
     return fallback;
   }

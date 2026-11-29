@@ -118,7 +118,7 @@ let budgetWarned80 = false;
  * (audit 2026-11-28, BUG-01). A timeout throws like any other failure, so the
  * cache layer answers with its last-good copy.
  */
-const PROVIDER_TIMEOUT_MS = 8_000;
+const PROVIDER_TIMEOUT_MS = 10_000;
 /** The free /status read is awaited before every call, so it gets less. */
 const STATUS_TIMEOUT_MS = 4_000;
 
@@ -257,11 +257,12 @@ export async function isCrawlerRequest(): Promise<boolean> {
 
 /**
  * Requests that just timed out, and when each may be tried again (per instance).
- * Without this, a provider answering in 10 s had every 8 s attempt thrown away
- * and repeated by the next caller, spending quota for no answer; during the
- * pause callers get their last-good copy at once. Pure helpers, exported for tests.
+ * Without this, a provider answering slower than the limit had every attempt
+ * thrown away and repeated by the next caller, spending quota for no answer;
+ * during the short pause callers get their last-good copy at once. Pure helpers,
+ * exported for tests.
  */
-const TIMEOUT_COOLDOWN_MS = 30_000;
+const TIMEOUT_COOLDOWN_MS = 15_000;
 const timedOutUntil = new Map<string, number>();
 
 export function inTimeoutCooldown(key: string, now = Date.now()): boolean {

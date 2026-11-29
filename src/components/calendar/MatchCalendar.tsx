@@ -60,7 +60,8 @@ export function MatchCalendar({
         if (!cancelled) setDelayed(true);
       } finally {
         // Reached only when the list didn't change (a change re-runs this effect).
-        if (!cancelled) timer.current = setTimeout(tick, calendarPollDelay(matches, Date.now()) ?? 30_000);
+        const next = calendarPollDelay(matches, Date.now());
+        if (!cancelled && next != null) timer.current = setTimeout(tick, Math.max(next, 30_000));
       }
     }
     function onVisibilityChange() {

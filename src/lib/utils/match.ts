@@ -27,12 +27,21 @@ export function hasShootout(m: Match): boolean {
  * own goals — never the kicks of a penalty shootout, which the provider reports
  * as penalties at minute 120. The one place this rule lives: four scorer lists
  * each had their own copy without it (audit 2026-11-28, BUG-07).
+ *
+ * A penalty at 120' can also be a real one, scored in extra-time stoppage before
+ * the shootout. The score settles it: as many of those late penalties are kept,
+ * earliest first, as the score after extra time still needs.
  */
-export function goalEvents<E extends Pick<MatchEvent, "type" | "minute">>(m: Pick<Match, "homePenalty" | "awayPenalty">, events: E[]): E[] {
-  const shootout = m.homePenalty != null && m.awayPenalty != null;
-  return events.filter(
-    (e) => (e.type === "goal" || e.type === "penalty" || e.type === "own_goal") && !(shootout && e.type === "penalty" && e.minute >= 120),
-  );
+export function goalEvents<E extends Pick<MatchEvent, "type" | "minute">>(
+  m: Pick<Match, "homePenalty" | "awayPenalty" | "homeScore" | "awayScore">,
+  events: E[],
+): E[] {
+  const goals = events.filter((e) => e.type === "goal" || e.type === "penalty" || e.type === "own_goal");
+  if (m.homePenalty == null || m.awayPenalty == null) return goals;
+  const late = (e: E) => e.type === "penalty" && e.minute >= 120;
+  const certain = goals.filter((e) => !late(e)).length;
+  let missing = m.homeScore != null && m.awayScore != null ? Math.max(0, m.homeScore + m.awayScore - certain) : 0;
+  return goals.filter((e) => !late(e) || missing-- > 0);
 }
 
 /** The live clock as fans read it: "67'", "90+3'", or "LIVE" before the first tick. */

@@ -103,6 +103,16 @@ describe("goalEvents (the goals that count towards the score)", () => {
     expect(counted.map((e) => `${e.type}@${e.minute}`)).toEqual(["goal@12", "penalty@88", "own_goal@101"]);
   });
 
+  it("keeps a real penalty from extra-time stoppage: the score says how many count", () => {
+    // 2–2 after extra time (one side scored a penalty at 120+1'), then 4–3 on penalties.
+    const tie = [ev("goal", 30), ev("goal", 75), ev("goal", 118), ev("penalty", 120), ev("penalty", 120), ev("penalty", 120)];
+    const counted = goalEvents({ homeScore: 2, awayScore: 2, homePenalty: 4, awayPenalty: 3 }, tie);
+    expect(counted).toHaveLength(4);
+    expect(counted[3]).toBe(tie[3]); // the earliest late penalty, not a shootout kick
+    // 1–1 after extra time: none of the late penalties were goals.
+    expect(goalEvents({ homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 }, [ev("goal", 30), ev("goal", 75), ev("penalty", 120)])).toHaveLength(2);
+  });
+
   it("keeps a late penalty when there was no shootout", () => {
     expect(goalEvents({}, events)).toHaveLength(6);
     expect(goalEvents({}, [ev("penalty", 120)])).toHaveLength(1);

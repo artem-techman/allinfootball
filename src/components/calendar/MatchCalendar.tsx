@@ -11,6 +11,9 @@ import { DateStrip } from "./DateStrip";
 import { FilterTabs, type CalendarFilter } from "./FilterTabs";
 import { calendarPollDelay } from "./pollDelay";
 
+/** The longest the list's timer sleeps before re-reading the clock. */
+const WAKE_MS = 60_000;
+
 /** Order index so groups render with Premier League first (CLAUDE.md section 8). */
 const ORDER = new Map(COMPETITIONS.map((c, i) => [c.leagueId, i]));
 
@@ -41,8 +44,7 @@ export function MatchCalendar({
   // 30s around and during matches, a longer sleep while the next one is far off.
   useEffect(() => {
     let cancelled = false;
-    const delay = calendarPollDelay(matches, Date.now());
-    if (delay == null) return;
+    if (calendarPollDelay(matches, Date.now()) == null) return;
 
     async function tick() {
       // Hidden tabs don't poll (quota protection); resumes on foreground below.
@@ -60,8 +62,7 @@ export function MatchCalendar({
         if (!cancelled) setDelayed(true);
       } finally {
         // Reached only when the list didn't change (a change re-runs this effect).
-        const next = calendarPollDelay(matches, Date.now());
-        if (!cancelled && next != null) timer.current = setTimeout(tick, Math.max(next, 30_000));
+        if (!cancelled) arm();
       }
     }
     function onVisibilityChange() {
@@ -69,7 +70,15 @@ export function MatchCalendar({
       if (timer.current) clearTimeout(timer.current);
       tick();
     }
-    timer.current = setTimeout(tick, delay);
+    // One long timer would oversleep if the computer does (timers don't count
+    // time asleep): wake at least once a minute, re-read the clock, and only
+    // fetch when a refresh is actually due.
+    function arm() {
+      const wait = calendarPollDelay(matches, Date.now());
+      if (wait == null) return;
+      timer.current = setTimeout(wait <= WAKE_MS ? tick : arm, Math.max(Math.min(wait, WAKE_MS), 1_000));
+    }
+    arm();
     document.addEventListener("visibilitychange", onVisibilityChange);
     return () => {
       cancelled = true;

@@ -63,7 +63,14 @@ describe("calendarPollDelay (when the match list refreshes)", async () => {
 
   it("polls at the live rate when a kick-off is due but not flipped yet", () => {
     expect(calendarPollDelay([at("2026-11-28T14:52:00Z", "scheduled")], now)).toBe(30_000);
-    expect(calendarPollDelay([at("2026-11-28T14:30:00Z", "scheduled")], now)).toBe(30_000);
+    expect(calendarPollDelay([at("2026-11-28T14:40:00Z", "scheduled")], now)).toBe(30_000);
+  });
+
+  it("backs off to every five minutes when a match is still \"scheduled\" 15 minutes after kick-off", () => {
+    expect(calendarPollDelay([at("2026-11-28T14:30:00Z", "scheduled")], now)).toBe(5 * 60_000);
+    expect(calendarPollDelay([at("2026-11-28T14:30:00Z", "scheduled")], now + 2 * 60_000)).toBe(3 * 60_000); // counts down
+    // …unless another kick-off is closer than that.
+    expect(calendarPollDelay([at("2026-11-28T14:30:00Z", "scheduled"), at("2026-11-28T14:58:00Z", "scheduled")], now)).toBe(3 * 60_000);
   });
 
   it("stops when nothing can change: all finished, postponed, or scheduled long ago", () => {

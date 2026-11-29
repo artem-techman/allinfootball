@@ -973,6 +973,9 @@ export function mapSquad(raw: RawSquad | undefined, teamId: number): Player[] {
 }
 
 /** Club competitions in scope — used to find a player's club among their stat lines. */
+/** National-team competitions we don't cover, recognised by name (qualifiers, continental cups, friendlies). */
+const NATIONAL_LEAGUE_NAME =
+  /(?<!club )world cup|nations league|\beuro\b|euro championship|friendlies|copa america|africa cup|asian cup|gold cup|olympics|confederations cup|finalissima/i;
 const CLUB_LEAGUE_IDS = new Set(COMPETITIONS.filter((c) => c.type !== "international").map((c) => c.leagueId));
 /** National-team competitions (World Cup, Nations League, friendlies …). */
 const NATIONAL_LEAGUE_IDS = new Set([
@@ -1021,7 +1024,9 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
   // 2026-11-28, BUG-10). A national side is a line in a national-team
   // competition, or one whose team is named after the player's country.
   const national = (s: RawPlayerEnvelope["statistics"][number]) =>
-    NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1) || (raw.player.nationality != null && s.team?.name === raw.player.nationality);
+    NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1) ||
+    NATIONAL_LEAGUE_NAME.test(s.league?.name ?? "") ||
+    (raw.player.nationality != null && s.team?.name === raw.player.nationality);
   const clubLines = stats.filter((s) => !national(s));
   const own = clubLines.length ? clubLines : stats;
   const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>

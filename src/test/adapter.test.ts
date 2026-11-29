@@ -486,6 +486,8 @@ describe("mapPlayerProfile (a player's club season)", () => {
     const p = mapPlayerProfile(moved);
     expect(p.teamName).toBe("Liverpool"); // the club with the most games
     expect(p.stats.appearances).toBe(21);
+        // A national side whose name differs from the nationality string: caught by the competition's name.
+        { team: { id: 17, name: "South Korea" }, league: { id: 7, name: "Asian Cup", season: 2026 }, games: { appearences: 3, minutes: 270, rating: "6.000000" }, goals: { total: 5, assists: 0 } },
     expect(p.stats.goals).toBe(12);
   });
 

@@ -1,33 +1,41 @@
 import { describe, expect, it, vi } from "vitest";
 
 vi.mock("server-only", () => ({}));
-const { dayRangeOf, outsideCalendar } = await import("@/lib/seo/calendar");
+const { calendarSpansOf, dayRangeOf, outsideCalendar } = await import("@/lib/seo/calendar");
 
-describe("match calendar range", () => {
-  const range = dayRangeOf([
-    { kickoffUtc: "2026-08-14T19:00:00Z" },
-    { kickoffUtc: "2026-02-21T20:30:00Z" },
-    { kickoffUtc: "2027-05-30T15:00:00Z" },
-    { kickoffUtc: "not a date" },
-  ]);
+describe("match calendar spans", () => {
+  const thisSeason = [{ kickoffUtc: "2026-08-14T19:00:00Z" }, { kickoffUtc: "2027-05-30T15:00:00Z" }, { kickoffUtc: "not a date" }];
+  const lastSeason = [{ kickoffUtc: "2025-08-15T19:00:00Z" }, { kickoffUtc: "2026-05-24T15:00:00Z" }];
+  const worldCup2022 = [{ kickoffUtc: "2022-11-20T16:00:00Z" }, { kickoffUtc: "2022-12-18T15:00:00Z" }];
+  const spans = calendarSpansOf([thisSeason, lastSeason, worldCup2022]);
 
-  it("spans the first to the last fixture, in UK days", () => {
-    expect(range).toEqual({ first: "2026-02-21", last: "2027-05-30" });
+  it("spans each season from its first to its last fixture, in UK days", () => {
+    expect(spans).toEqual([
+      { first: "2026-08-14", last: "2027-05-30" },
+      { first: "2025-08-15", last: "2026-05-24" },
+      { first: "2022-11-20", last: "2022-12-18" },
+    ]);
     // 23:30 UTC in June is already the next day in London.
     expect(dayRangeOf([{ kickoffUtc: "2026-06-11T23:30:00Z" }])).toEqual({ first: "2026-06-12", last: "2026-06-12" });
   });
 
-  it("puts far-off days outside, and days within the seasons inside", () => {
-    expect(outsideCalendar("2096-09-16", range)).toBe(true);
-    expect(outsideCalendar("2019-01-01", range)).toBe(true);
-    expect(outsideCalendar("2026-02-20", range)).toBe(true);
-    expect(outsideCalendar("2026-02-21", range)).toBe(false);
-    expect(outsideCalendar("2026-12-25", range)).toBe(false);
-    expect(outsideCalendar("2027-05-30", range)).toBe(false);
+  it("puts far-off days and the gaps between seasons outside", () => {
+    expect(outsideCalendar("2096-09-16", spans)).toBe(true);
+    expect(outsideCalendar("2019-01-01", spans)).toBe(true);
+    expect(outsideCalendar("2026-07-01", spans)).toBe(true); // summer, between seasons
+    expect(outsideCalendar("2024-03-10", spans)).toBe(true); // between the 2022 World Cup and 2025/26
   });
 
-  it("never 404s when the range is unknown (lists failed to load)", () => {
-    expect(dayRangeOf([])).toBeNull();
+  it("keeps quiet days inside this season and the last one", () => {
+    expect(outsideCalendar("2026-12-25", spans)).toBe(false);
+    expect(outsideCalendar("2025-12-25", spans)).toBe(false);
+    expect(outsideCalendar("2022-12-01", spans)).toBe(false);
+    expect(outsideCalendar("2027-05-30", spans)).toBe(false);
+  });
+
+  it("never 404s on a partial calendar: one missing list means unknown", () => {
+    expect(calendarSpansOf([thisSeason, [], worldCup2022])).toBeNull();
+    expect(calendarSpansOf([])).toBeNull();
     expect(outsideCalendar("2096-09-16", null)).toBe(false);
   });
 });

@@ -8,6 +8,7 @@ import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "./metadata";
 import { seasonLabel } from "./competition";
 import { loadOrUnavailable } from "./unavailable";
+import { teamTabHasContent } from "./entityCopy";
 import type { Match } from "@/lib/providers/types";
 
 /**
@@ -87,11 +88,15 @@ export async function teamMetadata(slug: string, tab: TeamTab): Promise<Metadata
   const name = data.profile.team.name;
   const season = data.comp ? seasonLabel(data.comp) : "";
   const copy = COPY[tab];
+  const squadSize = tab === "squad" ? (await provider.getSquad(data.id).catch(() => [])).length : 0;
+  const hasContent = teamTabHasContent(tab, { upcoming: data.upcoming.length, recent: data.recent.length, squad: squadSize });
   return buildMetadata({
     title: copy.title(name, season, data.comp?.name).replace(/\s+:/, ":").trim(),
     description: copy.description(name, season || "this season", data.comp?.name),
     path: teamPath(data.canonical, tab),
-    // The league table already has its own page: this one shouldn't compete with it.
-    ...(tab === "table" ? { robots: { index: false, follow: true } } : {}),
+    // The league table already has its own page: this one shouldn't compete with
+    // it. A tab with nothing on it ("No upcoming fixtures", 19 words) stays out
+    // of the index too (audit 2026-11-28, SEO-10).
+    ...(tab === "table" || !hasContent ? { robots: { index: false, follow: true } } : {}),
   });
 }

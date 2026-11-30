@@ -35,6 +35,7 @@ export function TeamProfileView({
   upcoming,
   squad,
   standings,
+  summary,
 }: {
   profile: TeamProfile;
   slug: string;
@@ -43,6 +44,8 @@ export function TeamProfileView({
   upcoming: Match[];
   squad: Player[];
   standings: Standing[];
+  /** Position, form, last result and next match as plain sentences (overview). */
+  summary?: string;
 }) {
   const { team } = profile;
   const label = TABS.find((t) => t.id === tab)?.label ?? "";
@@ -80,6 +83,8 @@ export function TeamProfileView({
           </Link>
         ))}
       </nav>
+
+      {tab === "overview" && summary && <p className="px-1 text-body leading-relaxed text-text-secondary">{summary}</p>}
 
       {tab === "overview" && (
         <div className="grid gap-4 lg:grid-cols-2">

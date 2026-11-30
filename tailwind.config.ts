@@ -102,6 +102,11 @@ const config: Config = {
           "0%": { opacity: "0", transform: "translateY(5px)" },
           "100%": { opacity: "1", transform: "translateY(0)" },
         },
+        "nav-progress": {
+          "0%": { transform: "scaleX(0.05)" },
+          "40%": { transform: "scaleX(0.6)" },
+          "100%": { transform: "scaleX(0.92)" },
+        },
         "football-fall": {
           "0%": { top: "-12%", opacity: "0", transform: "rotate(0deg)" },
           "12%": { opacity: "1" },
@@ -111,6 +116,7 @@ const config: Config = {
       },
       animation: {
         "live-pulse": "live-pulse 1.4s ease-in-out infinite",
+        "nav-progress": "nav-progress 6s cubic-bezier(0.1, 0.7, 0.2, 1) both",
         "page-in": "page-in 0.32s cubic-bezier(0.16, 1, 0.3, 1) both",
         "goal-react": "goal-react 0.55s cubic-bezier(0.16, 1, 0.3, 1)",
         "football-fall": "football-fall 1.3s cubic-bezier(0.45, 0, 1, 1) both",

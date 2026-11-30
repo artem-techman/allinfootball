@@ -131,7 +131,10 @@ export async function warmForCrawlers(): Promise<WarmReport> {
     report.teamsPending = stale.length;
     for (const t of stale.slice(0, TEAMS_PER_RUN)) {
       report.calls += 2;
-      const [team, squad] = await Promise.all([provider.getTeam(t).catch(() => undefined), provider.getSquad(t).catch(() => [])]);
+      const [loaded, squad] = await Promise.all([provider.getTeam(t).catch(() => undefined), provider.getSquad(t).catch(() => [])]);
+      // A profile rebuilt from the fixture lists (the real one failed to load)
+      // is a stand-in for one page view, not something to save for a week.
+      const team = loaded?.partial ? undefined : loaded;
       if (team) await saveLastGood(`team:${t}`, team);
       if (squad.length) await saveLastGood(`squad:${t}`, squad);
       if (team) report.teamsWarmed += 1;

@@ -4,7 +4,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { PlayerProfileView } from "@/components/player/PlayerProfileView";
 import { provider } from "@/lib/providers";
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
-import { playerSeason } from "@/lib/seo/players";
+import { playerSeason, savedProfileExists } from "@/lib/seo/players";
 import { JsonLd, person } from "@/components/seo/JsonLd";
 import type { Match, PlayerProfile } from "@/lib/providers/types";
 import { buildMetadata } from "@/lib/seo/metadata";
@@ -12,7 +12,6 @@ import { cache } from "react";
 import { playerIndexable, playerMatchLog, playerSummary } from "@/lib/seo/entityCopy";
 import { readArchivedMatch } from "@/lib/db/matchStore";
 import { isCrawlerRequest } from "@/lib/providers/apiFootball";
-import { readyDb } from "@/lib/db/neon";
 import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 
 export const dynamic = "force-dynamic";
@@ -40,9 +39,11 @@ async function loadProfile(id: number): Promise<PlayerProfile | undefined> {
   // Nothing found AND a lookup failed: we do not know that the player does not
   // exist, so this must not be a 404 (audit 2026-11-28, SEO-01).
   if (!found && failed) {
-    // A robot is only ever served saved profiles. With the database reachable
-    // and nothing saved for this id, there is no such page for it: a real 404.
-    if ((await isCrawlerRequest()) && (await readyDb(3_000))) return undefined;
+    // A robot is only ever served saved profiles. When the database answers
+    // that nothing is saved for this id, there is no such page for it: a real
+    // 404. If a profile IS saved (the read just failed) or the database could
+    // not be asked, it is a temporary failure.
+    if ((await isCrawlerRequest()) && (await savedProfileExists(id)) === false) return undefined;
     throw new TemporarilyUnavailable("This player", failed);
   }
   return found;

@@ -445,7 +445,7 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       // A team in the fixture lists exists. If its profile cannot be loaded the
       // page still has the name and crest from the lists: serve that, not a 404.
       const profile = await inner.getTeam(teamId).catch(() => undefined);
-      return profile ?? { team: entry.team };
+      return profile ?? { team: entry.team, partial: true };
     },
 
     async getSquad(teamId) {

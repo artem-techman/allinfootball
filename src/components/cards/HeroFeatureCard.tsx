@@ -73,7 +73,10 @@ export function HeroFeatureCard({
           sizes="(max-width: 1200px) 100vw, 880px"
           alt=""
           aria-hidden
-          loading={priority ? "eager" : "lazy"}
+          // Every slide's photo is fetched up front (the later ones at low
+          // priority): lazy loading inside the sliding track left a slide
+          // showing the bare gradient as it rotated in.
+          loading="eager"
           fetchPriority={priority ? "high" : "low"}
           decoding="async"
           onError={(e) => {

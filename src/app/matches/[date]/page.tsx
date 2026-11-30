@@ -55,5 +55,6 @@ export default async function MatchesByDatePage({
   const { date } = await params;
   const key = resolveDate(date);
   if (!key) notFound();
-  return <CalendarShell dateKey={key} />;
+  const relative = date === "today" || date === "tomorrow" || date === "yesterday" ? date : undefined;
+  return <CalendarShell dateKey={key} relative={relative} />;
 }

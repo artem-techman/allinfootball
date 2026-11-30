@@ -20,10 +20,14 @@ export function AccountPanel({
   const [on, setOn] = useState(matchdayEmail);
   const [busy, setBusy] = useState(false);
 
-  async function post(path: string, body: unknown) {
+  /** Returns whether the server accepted the change. */
+  async function post(path: string, body: unknown): Promise<boolean> {
     setBusy(true);
-    await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).catch(() => {});
+    const ok = await fetch(path, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) })
+      .then((res) => res.ok)
+      .catch(() => false);
     setBusy(false);
+    return ok;
   }
 
   return (
@@ -40,8 +44,10 @@ export function AccountPanel({
               checked={on}
               disabled={busy}
               onChange={async (e) => {
-                setOn(e.target.checked);
-                await post("/api/me", { matchdayEmail: e.target.checked });
+                const want = e.target.checked;
+                setOn(want);
+                // Not saved: show the truth, not the click.
+                if (!(await post("/api/me", { matchdayEmail: want }))) setOn(!want);
               }}
               className="mt-0.5 h-4 w-4 accent-[var(--accent-lime)]"
             />

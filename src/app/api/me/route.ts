@@ -29,7 +29,13 @@ export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await request.json().catch(() => ({}))) as { clubId?: unknown; matchdayEmail?: unknown };
   const user = await currentUser();
-  if (!(await allow(`club-ip:${clientKey(request)}`, 3_600, 20))) return NextResponse.json({ error: "too_many" }, { status: 429 });
+  // Only club picks are limited (they are what a script would inflate). The
+  // email preference of a signed-in fan must always go through: a refused
+  // "switch off" would leave the emails coming.
+  const picksClub = body.clubId === null || typeof body.clubId === "number";
+  if (picksClub && !(await allow(`club-ip:${clientKey(request)}`, 3_600, 20))) {
+    return NextResponse.json({ error: "too_many" }, { status: 429 });
+  }
 
   let club = await clubFromCookie();
   if (body.clubId === null) {

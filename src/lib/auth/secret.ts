@@ -8,7 +8,7 @@ import { createHash, timingSafeEqual } from "node:crypto";
  * header "Bearer undefined" was accepted (audit 2026-11-28, SEC-07).
  */
 export function bearerMatches(request: Request, secret: string | undefined): boolean {
-  const given = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "") ?? "";
+  const given = /^Bearer\s+(.+)$/i.exec(request.headers.get("authorization") ?? "")?.[1];
   return secretMatches(given, secret);
 }
 

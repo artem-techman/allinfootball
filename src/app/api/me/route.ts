@@ -33,12 +33,15 @@ export async function POST(request: Request) {
   // email preference of a signed-in fan must always go through: a refused
   // "switch off" would leave the emails coming.
   const picksClub = body.clubId === null || typeof body.clubId === "number";
-  if (picksClub && !(await allow(`club-ip:${clientKey(request)}`, 3_600, 20))) {
+  const clubRefused = picksClub && !(await allow(`club-ip:${clientKey(request)}`, 3_600, 20));
+  if (clubRefused && typeof body.matchdayEmail !== "boolean") {
     return NextResponse.json({ error: "too_many" }, { status: 429 });
   }
 
   let club = await clubFromCookie();
-  if (body.clubId === null) {
+  if (clubRefused) {
+    // Over the limit: the club stays as it was; the email preference below is still saved.
+  } else if (body.clubId === null) {
     club = null;
     await setClubCookie(null);
     if (user) await updateUser(user.id, { club: null });
@@ -55,5 +58,5 @@ export async function POST(request: Request) {
     if (!user) return NextResponse.json({ error: "sign_in_required" }, { status: 401 });
     await updateUser(user.id, { matchdayEmail: body.matchdayEmail });
   }
-  return NextResponse.json({ ok: true, club });
+  return NextResponse.json({ ok: true, club, ...(clubRefused ? { clubUnchanged: "too_many" } : {}) });
 }

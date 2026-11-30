@@ -107,3 +107,24 @@ describe("database query limiter", async () => {
     expect(await after).toBe("next");
   });
 });
+
+describe("bearer secrets", async () => {
+  const { bearerMatches, secretMatches } = await import("@/lib/auth/secret");
+  const req = (authorization?: string) => new Request("https://x.test/", { headers: authorization ? { authorization } : {} });
+
+  it("accepts only 'Bearer <secret>'", () => {
+    expect(bearerMatches(req("Bearer s3cret"), "s3cret")).toBe(true);
+    expect(bearerMatches(req("bearer   s3cret"), "s3cret")).toBe(true);
+    expect(bearerMatches(req("s3cret"), "s3cret")).toBe(false); // no scheme
+    expect(bearerMatches(req("Basic s3cret"), "s3cret")).toBe(false);
+    expect(bearerMatches(req("Bearer wrong"), "s3cret")).toBe(false);
+    expect(bearerMatches(req(), "s3cret")).toBe(false);
+  });
+
+  it("never matches when the secret is not configured", () => {
+    expect(bearerMatches(req("Bearer undefined"), undefined)).toBe(false);
+    expect(bearerMatches(req("Bearer "), "")).toBe(false);
+    expect(secretMatches("", "")).toBe(false);
+    expect(secretMatches(null, "x")).toBe(false);
+  });
+});

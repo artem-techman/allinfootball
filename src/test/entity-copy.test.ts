@@ -127,6 +127,9 @@ describe("image helpers (PERF-02, PERF-03)", async () => {
     expect(heroSrcSet("https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg")).toBe(
       "https://ichef.bbci.co.uk/ace/standard/480/cpsprodpb/ab12/live/x.jpg 480w, https://ichef.bbci.co.uk/ace/standard/800/cpsprodpb/ab12/live/x.jpg 800w, https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg 976w",
     );
+    expect(heroSrcSet("https://e0.365dm.com/26/11/1920x1080/skysports-x_7416949.jpg?20261126110535")).toBe(
+      "https://e0.365dm.com/26/11/768x432/skysports-x_7416949.jpg?20261126110535 768w, https://e0.365dm.com/26/11/1600x900/skysports-x_7416949.jpg?20261126110535 1600w",
+    );
     expect(heroSrcSet("https://i.guim.co.uk/img/media/abc/master/x.jpg?width=700&s=sig")).toBeUndefined();
   });
 });

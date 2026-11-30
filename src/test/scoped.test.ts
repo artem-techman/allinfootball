@@ -147,6 +147,21 @@ describe("scope guard", () => {
     expect((await p.getMatch(6))?.status).toBe("finished");
   });
 
+  it("keeps refreshing a match still in play past the 200-minute window (BUG-06)", async () => {
+    const { inner } = fakeInner([fx(7, "live", -230 * 60_000)]);
+    const p = guardProvider(inner);
+    const live = await p.getLiveFixtures();
+    expect(live.map((m) => m.id)).toEqual([7]);
+    expect(bundleCalls.flat()).toContain(7);
+  });
+
+  it("drops a match from the refresh set six hours after kickoff whatever the list says", async () => {
+    const { inner } = fakeInner([fx(8, "live", -7 * HOUR)]);
+    const p = guardProvider(inner);
+    expect(await p.getLiveFixtures()).toEqual([]);
+    expect(bundleCalls.length).toBe(0);
+  });
+
   it("doesn't poll the live feed when nothing of ours is in its window", async () => {
     const { inner, upstream } = fakeInner([fx(6, "scheduled", 10 * HOUR)]);
     const p = guardProvider(inner);

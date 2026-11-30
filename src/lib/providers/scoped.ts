@@ -35,6 +35,15 @@ import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions 
 
 const WINDOW_BEFORE_MS = 90 * 60_000; // lineups land ~1h before kickoff
 const WINDOW_AFTER_MS = 200 * 60_000; // full time + extra time + penalties + delays
+/**
+ * A match the lists still show in play stays in the refresh set this long after
+ * kickoff. The fixed window alone froze anything still running at 200 minutes
+ * (a long delay, then extra time and penalties) on its last reading, served
+ * from a 30-minute list (audit 2026-11-28, BUG-06).
+ */
+const WINDOW_OVERRUN_MS = 6 * 60 * 60_000;
+/** A match we saw end is trusted as final for this long, then read once more. */
+const SETTLED_FOR_MS = 3 * 60 * 60_000;
 const ODDS_HORIZON_MS = 72 * 60 * 60_000;
 
 const isLive = (m: Match) => m.status === "live" || m.status === "ht";
@@ -127,6 +136,11 @@ function windowFixtures(index: ScopeIndex, now = Date.now()): Match[] {
     else hi = mid;
   }
   const out: Match[] = [];
+  // Past the window but still in play (or suspended) by the list's own account.
+  for (let i = lo - 1; i >= 0 && list[i].ko >= now - WINDOW_OVERRUN_MS; i -= 1) {
+    const m = list[i].m;
+    if (isLive(m) || m.status === "suspended") out.push(m);
+  }
   for (let i = lo; i < list.length && list[i].ko - WINDOW_BEFORE_MS <= now; i += 1) {
     const m = list[i].m;
     if (m.status !== "postponed" && m.status !== "cancelled") out.push(m);

@@ -180,7 +180,7 @@ Logo component renders the 42soccer wordmark with a black rounded-square mark ca
 ---
 
 ## 10. ERROR, EMPTY, AND EDGE STATES (mandatory)
-- Loading: a skeleton on every data section, never a blank flash.
+- Loading: a skeleton on every data section, never a blank flash. Exception (audit 2026-11-28, SEO-09): the home page, /news and /feed have no route-level loading skeleton, because it made their whole content arrive in a hidden block that crawlers which do not run scripts never see; a progress bar across the top (NavProgress) marks the navigation instead. Sections that load in the browser keep their skeletons.
 - Empty states, each distinct: no matches on a date ("No matches in your competitions on this day"), lineups not posted ("Lineups confirmed about 1 hour before kickoff"), stats before kickoff ("Stats available once the match begins"), no standings for a knockout stage, empty news river.
 - Provider 429 and 5xx: exponential backoff with jitter inside the adapter, serve last-good cached data if available, surface a small non-blocking "Data may be delayed" banner. Never crash a page.
 - Missing fields: render "-" for null scores and stats, never "undefined" or "NaN". xG block self-hides if both teams lack xG.

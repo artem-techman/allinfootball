@@ -58,6 +58,22 @@ export function allowedSeasons(comp: CompetitionConst, now: Date = new Date()): 
   return seasons;
 }
 
+/**
+ * Whether a season has nothing left to play, by the calendar. Its fixture list
+ * then needs no half-hourly refresh. Without this the finished 2026 World Cup
+ * was re-requested every 30 minutes (about 48 requests a day) until the 2030
+ * edition, and every European league would be through July, after its last
+ * match and before the season year rolls over in August (audit 2026-11-28,
+ * PERF-07). Dates sit a few weeks after each competition's usual final day.
+ */
+export function seasonIsOver(comp: CompetitionConst, season: number, now: Date = new Date()): boolean {
+  if (season < seasonYearFor(comp, now)) return true;
+  const t = now.getTime();
+  if (comp.slug === "world-cup") return t >= Date.UTC(season, 7, 15); // final in mid-July
+  if (comp.country === "USA") return t >= Date.UTC(season, 11, 20); // MLS Cup in early December
+  return t >= Date.UTC(season + 1, 6, 1); // European seasons end by early June
+}
+
 /** Async wrapper so existing `await` / `.then()` call sites keep working. */
 export async function currentSeasonYear(comp: CompetitionConst): Promise<number> {
   return seasonYearFor(comp);

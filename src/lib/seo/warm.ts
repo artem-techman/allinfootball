@@ -31,6 +31,8 @@ import type { Match } from "@/lib/providers/types";
 const DAY = 24 * 3600_000;
 const ARCHIVE_BATCHES_PER_RUN = 5; // ≤ 100 matches
 const H2H_PER_RUN = 12;
+const H2H_HORIZON_DAYS = 10;
+const H2H_RECHECK_DAYS = 12; // longer than the horizon: once per fixture
 const TEAMS_PER_RUN = 8; // 2 requests each
 const PLAYER_TEAMS_PER_RUN = 6; // ~2 requests each
 const INJURY_REQUESTS_PER_RUN = 3; // 20 fixtures each
@@ -95,15 +97,18 @@ export async function warmForCrawlers(): Promise<WarmReport> {
     report.errors.push(`archive: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 2. Head-to-head for the next 14 days (preview content on upcoming match pages).
+  // 2. Head-to-head for the next 10 days (preview content on upcoming match
+  //    pages). A pair's history only changes when the two meet, so it is read
+  //    once per fixture, not daily: daily over 14 days was 567 requests on a
+  //    Saturday, a twelfth of the plan (audit 2026-11-28, PERF-07).
   try {
-    const upcoming = all.filter((m) => m.status === "scheduled" && Date.parse(m.kickoffUtc) - now < 14 * DAY && Date.parse(m.kickoffUtc) > now);
+    const upcoming = all.filter((m) => m.status === "scheduled" && Date.parse(m.kickoffUtc) - now < H2H_HORIZON_DAYS * DAY && Date.parse(m.kickoffUtc) > now);
     const keyOf = (m: Match) => `h2h:${m.homeTeamId}:${m.awayTeamId}:5`;
     // A "checked" marker per pair: teams that have never met return nothing,
     // and an empty result isn't stored — the marker stops a daily re-request.
     const checkOf = (m: Match) => `h2hchecked:${m.homeTeamId}:${m.awayTeamId}`;
     const saved = await lastGoodSavedAt(upcoming.map(checkOf));
-    const stale = upcoming.filter((m) => now - (saved.get(checkOf(m)) ?? 0) > DAY);
+    const stale = upcoming.filter((m) => now - (saved.get(checkOf(m)) ?? 0) > H2H_RECHECK_DAYS * DAY);
     report.h2hPending = stale.length;
     for (const m of stale.slice(0, H2H_PER_RUN)) {
       report.calls += 1;

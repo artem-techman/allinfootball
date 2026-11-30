@@ -9,7 +9,7 @@ import {
 } from "@/lib/constants/competitions";
 import { entitySlug } from "@/lib/utils/slug";
 import { mapStatus } from "./statusMap";
-import { seasonYearFor } from "@/lib/season";
+import { seasonIsOver } from "@/lib/season";
 import { isSavedCopy, withLastGood } from "@/lib/db/lastGood";
 import type {
   Competition,
@@ -1234,7 +1234,7 @@ export const apiFootball: FootballProvider = {
     // live-detail batch layered on top (see scoped.ts), so the list itself can
     // refresh slowly — past seasons are immutable.
     const comp = getCompetitionByLeagueId(leagueId);
-    const past = comp != null && season < seasonYearFor(comp);
+    const past = comp != null && seasonIsOver(comp, season);
     const ttl = past ? 24 * 60 * 60 : TTL.seasonFixtures;
     // A saved copy served because the provider was slow is kept only a minute,
     // so this instance picks up the fresh list as soon as it lands.

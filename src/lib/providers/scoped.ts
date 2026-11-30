@@ -6,6 +6,7 @@ import { toDateKey } from "@/lib/utils/date";
 import { getFixtureBundles, isCrawlerRequest, mergeLiveSources, type FixtureBundle } from "./apiFootball";
 import { readLastGood } from "@/lib/db/lastGood";
 import { readArchivedMatch, type ArchivedDetails } from "@/lib/db/matchStore";
+import { hit } from "@/lib/ratelimit";
 import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions } from "./types";
 
 /**
@@ -134,6 +135,10 @@ function windowFixtures(index: ScopeIndex, now = Date.now()): Match[] {
 }
 
 /** Simple per-instance token bucket for lookups we can't allow-list (players). */
+/** Site-wide ceilings on player profiles fetched from the provider. */
+export const PLAYER_CALLS_PER_HOUR = 150;
+export const PLAYER_CALLS_PER_DAY = 1_200;
+
 export function tokenBucket(perHour: number) {
   let tokens = perHour;
   let last = Date.now();
@@ -235,6 +240,18 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
   }
 
   const playerBucket = tokenBucket(240);
+
+  /**
+   * Whether one more player profile may be fetched upstream. The per-instance
+   * bucket alone allowed 240 an hour on EVERY instance; the shared counters cap
+   * the whole site (audit 2026-11-28, SEC-03). Without a database the
+   * per-instance bucket is the only limit, as before.
+   */
+  async function playerCallAllowed(): Promise<boolean> {
+    if (!playerBucket()) return false;
+    const [hour, day] = await Promise.all([hit("player-calls:hour", 3_600), hit("player-calls:day", 86_400)]);
+    return (hour == null || hour <= PLAYER_CALLS_PER_HOUR) && (day == null || day <= PLAYER_CALLS_PER_DAY);
+  }
 
   const guarded: FootballProvider = {
     name: `${inner.name}+scope`,
@@ -385,7 +402,7 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       // Robots never reach the provider (apiGet refuses them), so they don't
       // spend the rate limit either; when it's spent, fans get the saved copy.
       const cached = cache.getStale(`player:${playerId}:${season}`) != null;
-      if (!cached && !(await isCrawlerRequest()) && !playerBucket()) {
+      if (!cached && !(await isCrawlerRequest()) && !(await playerCallAllowed())) {
         return readLastGood<PlayerProfile>(`player:${playerId}:${season}`);
       }
       return inner.getPlayer(playerId, season);

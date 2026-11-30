@@ -528,7 +528,9 @@ export function mapFixture(raw: RawFixture): Match {
   const home = mapTeam(raw.teams.home);
   const away = mapTeam(raw.teams.away);
   // Only surface a minute for in-play matches; never for scheduled/finished/etc.
-  const inPlay = status === "live";
+  // A suspended match keeps the minute it stopped at: without it the suspended
+  // reading ranked behind the live one it replaces and was thrown away.
+  const inPlay = status === "live" || status === "suspended";
   return {
     id: raw.fixture.id,
     slug: entitySlug(`${raw.teams.home.name}-${raw.teams.away.name}`, raw.fixture.id),

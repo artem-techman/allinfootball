@@ -82,6 +82,11 @@ describe("mapFixture", () => {
 
   it("never sets a minute for scheduled or postponed", () => {
     expect(mapFixture(fx[2]).minute).toBeUndefined(); // NS
+    // A suspended match keeps the minute it stopped at, so its reading is level
+    // with the live one it replaces instead of behind it (BUG-04).
+    const stopped = mapFixture({ ...fx[1], fixture: { ...fx[1].fixture, status: { ...fx[1].fixture.status, short: "SUSP" } } });
+    expect(stopped.status).toBe("suspended");
+    expect(stopped.minute).toBe(mapFixture(fx[1]).minute);
     const pst = mapFixture(fx[3]);
     expect(pst.status).toBe("postponed");
     expect(pst.minute).toBeUndefined();

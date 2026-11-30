@@ -54,7 +54,7 @@ export function HeroCarousel({ slides }: { slides: SlideProps[] }) {
   }, [rotating, next, active]);
 
   if (count === 0) return null;
-  if (count === 1) return <HeroFeatureCard {...slides[0]} dots={0} />;
+  if (count === 1) return <HeroFeatureCard {...slides[0]} dots={0} priority />;
 
   return (
     <section
@@ -93,7 +93,7 @@ export function HeroCarousel({ slides }: { slides: SlideProps[] }) {
               inert={i !== active}
               className="w-full flex-shrink-0"
             >
-              <HeroFeatureCard {...slide} dots={0} />
+              <HeroFeatureCard {...slide} dots={0} priority={i === 0} />
             </div>
           ))}
         </div>

@@ -1,6 +1,10 @@
+"use client";
+
 import Link from "next/link";
 import { Crest } from "@/components/primitives/Crest";
 import { ArrowRightIcon } from "@/components/primitives/icons";
+import { crestUrl } from "@/lib/utils/crest";
+import { heroSrcSet } from "@/lib/utils/heroImage";
 
 export interface HeroScore {
   compLabel: string;
@@ -30,6 +34,7 @@ export function HeroFeatureCard({
   ctaLabel = "Match Report",
   score,
   imageUrl,
+  priority = false,
   dots = 3,
 }: {
   tag: string;
@@ -40,20 +45,43 @@ export function HeroFeatureCard({
   ctaLabel?: string;
   score?: HeroScore;
   imageUrl?: string;
+  /** The slide on screen at load: its photo is the page's largest image. */
+  priority?: boolean;
   dots?: number;
 }) {
   return (
     <article className="relative min-h-[340px] overflow-hidden rounded-hero border border-hairline bg-surface-dark text-text-on-dark">
-      {/* feature image or premium gradient canvas */}
+      {/* premium gradient canvas, with the feature photo over it when there is one.
+          The photo is a real <img>, not a CSS background: the browser finds it in
+          the HTML at once, can be told it matters (fetchpriority) and can pick a
+          size that fits the screen. As a background it was found late and was
+          always the 976 px file: 443 KB on a phone, the page's largest paint at
+          8.6 s (audit 2026-11-28, PERF-03). */}
       <div
         aria-hidden
         className="absolute inset-0"
         style={{
-          background: imageUrl
-            ? `center/cover no-repeat url(${imageUrl})`
-            : "radial-gradient(120% 120% at 85% 30%, rgba(90,56,255,0.45) 0%, rgba(90,56,255,0.10) 35%, rgba(8,9,12,0) 60%), linear-gradient(120deg, #0b0c10 0%, #14121f 55%, #1b1430 100%)",
+          background:
+            "radial-gradient(120% 120% at 85% 30%, rgba(90,56,255,0.45) 0%, rgba(90,56,255,0.10) 35%, rgba(8,9,12,0) 60%), linear-gradient(120deg, #0b0c10 0%, #14121f 55%, #1b1430 100%)",
         }}
       />
+      {imageUrl && (
+        // eslint-disable-next-line @next/next/no-img-element
+        <img
+          src={imageUrl}
+          srcSet={heroSrcSet(imageUrl)}
+          sizes="(max-width: 1200px) 100vw, 880px"
+          alt=""
+          aria-hidden
+          loading={priority ? "eager" : "lazy"}
+          fetchPriority={priority ? "high" : "low"}
+          decoding="async"
+          onError={(e) => {
+            e.currentTarget.style.display = "none"; // the gradient stays
+          }}
+          className="absolute inset-0 h-full w-full object-cover"
+        />
+      )}
       {/* left-side legibility scrim */}
       <div
         aria-hidden
@@ -73,7 +101,7 @@ export function HeroFeatureCard({
         <div
           aria-hidden
           className="pointer-events-none absolute right-[26%] top-1/2 hidden h-44 w-44 -translate-y-1/2 opacity-[0.12] md:block"
-          style={{ background: `center/contain no-repeat url(${score.homeCrest})` }}
+          style={{ background: `center/contain no-repeat url(${crestUrl(score.homeCrest, 96)})` }}
         />
       )}
 

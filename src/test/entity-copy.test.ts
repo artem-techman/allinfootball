@@ -156,3 +156,18 @@ describe("league table in words (SEO-08)", () => {
     expect(tableSummary("MLS", table.map((r) => ({ ...r, played: 0 })), "x")).toBe("");
   });
 });
+
+describe("search queries (UX-05)", async () => {
+  const { parseQuery } = await import("@/lib/search/query");
+  it("separates what is wanted from whose", () => {
+    expect(parseQuery("premier league table")).toEqual({ subject: "premier league", intent: "table" });
+    expect(parseQuery("arsenal fixtures")).toEqual({ subject: "arsenal", intent: "fixtures" });
+    expect(parseQuery("la liga top scorers")).toEqual({ subject: "la liga", intent: "scorers" });
+    expect(parseQuery("haaland")).toEqual({ subject: "haaland" });
+  });
+  it("recognises a match-up", () => {
+    expect(parseQuery("real madrid vs barcelona").versus).toEqual(["real madrid", "barcelona"]);
+    expect(parseQuery("Juventus v Napoli").versus).toEqual(["Juventus", "Napoli"]);
+    expect(parseQuery("table").intent).toBeUndefined(); // an intent word alone is just a word
+  });
+});

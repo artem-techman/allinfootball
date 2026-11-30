@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { SearchIcon } from "@/components/primitives/icons";
 
 interface SearchResult {
-  type: "team" | "player" | "competition";
+  type: "team" | "player" | "competition" | "match";
   name: string;
   href: string;
   sublabel?: string;

@@ -111,6 +111,16 @@ const inflight = new Map<string, Promise<unknown>>();
 /** Keys with at least this TTL may be refreshed in the background (see swr). */
 const BACKGROUND_REFRESH_MIN_TTL_MS = 120_000;
 
+/**
+ * How long fast-moving data (a TTL under two minutes: live scores, the in-play
+ * batch) may still be served after a failed refresh. Without a limit a failing
+ * provider froze "67' live" on screen with no "data may be delayed" notice
+ * until the match left its window, because the callers that raise that notice
+ * only do so when the fetch throws (audit 2026-11-28, BUG-02). Slow-moving data
+ * (tables, fixture lists) is still served at any age: old is better than blank.
+ */
+export const FAST_DATA_STALE_MAX_MS = 180_000;
+
 export async function swr<T>(
   key: string,
   /** Seconds, or a function of the fetched value (e.g. a finished match keeps
@@ -129,8 +139,10 @@ export async function swr<T>(
         cache.set(key, value, typeof ttlSeconds === "function" ? ttlSeconds(value) : ttlSeconds);
         return value;
       } catch (err) {
+        // Serve last-good during a provider failure, within the age limit above.
         const stale = cache.getStale<T>(key);
-        if (stale) return stale.value; // serve last-good during provider failure
+        const tooOld = stale != null && stale.ttlMs < BACKGROUND_REFRESH_MIN_TTL_MS && stale.staleForMs > FAST_DATA_STALE_MAX_MS;
+        if (stale && !tooOld) return stale.value;
         throw err;
       } finally {
         inflight.delete(key);

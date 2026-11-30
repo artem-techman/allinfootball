@@ -102,3 +102,30 @@ describe("swr background refresh", () => {
     }
   });
 });
+
+describe("swr stale-on-error age limit (BUG-02)", () => {
+  it("serves a frozen live value for three minutes after a failed refresh, then throws", async () => {
+    vi.useFakeTimers();
+    await swr("live-x", 30, async () => "67'");
+    const failing = async () => {
+      throw new Error("provider down");
+    };
+    vi.advanceTimersByTime(30_000 + 170_000); // stale for 2 min 50 s
+    expect(await swr("live-x", 30, failing)).toBe("67'");
+    vi.advanceTimersByTime(20_000); // stale for 3 min 10 s
+    await expect(swr("live-x", 30, failing)).rejects.toThrow("provider down");
+    vi.useRealTimers();
+  });
+
+  it("still serves slow-moving data at any age when the refresh fails", async () => {
+    vi.useFakeTimers();
+    await swr("table-x", 1800, async () => "table");
+    vi.advanceTimersByTime(24 * 3_600_000);
+    expect(
+      await swr("table-x", 1800, async () => {
+        throw new Error("provider down");
+      }),
+    ).toBe("table");
+    vi.useRealTimers();
+  });
+});

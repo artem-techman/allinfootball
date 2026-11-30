@@ -5,6 +5,7 @@ import { seasonYearFor } from "@/lib/season";
 import { toDateKey } from "@/lib/utils/date";
 import { entitySlug } from "@/lib/utils/slug";
 import { savedPlayers } from "@/lib/seo/players";
+import { lastIndexError } from "@/lib/providers/scoped";
 import { groupRounds, indexableRounds } from "@/lib/seo/rounds";
 import type { Match } from "@/lib/providers/types";
 
@@ -25,10 +26,9 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const today = new Date(now);
   const entries: MetadataRoute.Sitemap = [
     { url: `${SITE}/`, lastModified: today, changeFrequency: "hourly", priority: 1 },
-    { url: `${SITE}/matches`, lastModified: today, changeFrequency: "hourly", priority: 0.9 },
+    { url: `${SITE}/matches/today`, lastModified: today, changeFrequency: "hourly", priority: 0.9 },
     { url: `${SITE}/feed`, lastModified: today, changeFrequency: "hourly", priority: 0.6 },
     { url: `${SITE}/news`, lastModified: today, changeFrequency: "hourly", priority: 0.6 },
-    { url: `${SITE}/pep`, lastModified: today, changeFrequency: "hourly", priority: 0.7 },
     { url: `${SITE}/about`, changeFrequency: "monthly", priority: 0.2 },
     { url: `${SITE}/privacy`, changeFrequency: "yearly", priority: 0.1 },
     { url: `${SITE}/terms`, changeFrequency: "yearly", priority: 0.1 },
@@ -37,6 +37,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     COMPETITIONS.map((c) => provider.getFixturesByLeague(c.leagueId, seasonYearFor(c)).catch(() => [] as Match[])),
   );
   const fixtures = lists.flat();
+  // A failed fixture list reads as an empty one. Publishing what is left would
+  // hand Google a sitemap missing a league, or everything, with status 200; an
+  // error makes it keep the last good copy and come back (audit 2026-11-28,
+  // SEO-13). Other callers (the IndexNow job) catch this.
+  if (fixtures.length === 0 || lastIndexError) {
+    throw new Error(`sitemap: fixture lists incomplete (${lastIndexError ?? "all empty"})`);
+  }
 
   // lastmod is when a page's content really changed, roughly the last full time
   // that touches it. It used to be "now" for 7,000 of 8,500 URLs, which teaches
@@ -80,8 +87,13 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     const changed = lastPlayed(matches);
     entries.push({ url: `${SITE}/team/${slug}`, lastModified: changed, changeFrequency: "daily", priority: 0.6 });
     // One URL per search intent ("arsenal fixtures", "arsenal results", "arsenal squad").
-    entries.push({ url: `${SITE}/team/${slug}/fixtures`, lastModified: changed, changeFrequency: "daily", priority: 0.6 });
-    entries.push({ url: `${SITE}/team/${slug}/results`, lastModified: changed, changeFrequency: "daily", priority: 0.6 });
+    // A tab with nothing on it is noindex (SEO-10), so it is not listed either.
+    if (matches.some((m) => m.status === "scheduled" || m.status === "live" || m.status === "ht")) {
+      entries.push({ url: `${SITE}/team/${slug}/fixtures`, lastModified: changed, changeFrequency: "daily", priority: 0.6 });
+    }
+    if (matches.some((m) => m.status === "finished")) {
+      entries.push({ url: `${SITE}/team/${slug}/results`, lastModified: changed, changeFrequency: "daily", priority: 0.6 });
+    }
     entries.push({ url: `${SITE}/team/${slug}/squad`, changeFrequency: "weekly", priority: 0.5 });
   }
 
@@ -113,7 +125,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   }
 
   // Players who have played this season (saved by the SEO job), most goals + assists first.
-  for (const p of await savedPlayers()) {
+  for (const p of await savedPlayers(undefined, { strict: true })) {
     entries.push({ url: `${SITE}/player/${entitySlug(p.name, p.id)}`, changeFrequency: "weekly", priority: p.contributions > 0 ? 0.6 : 0.4 });
   }
 

@@ -27,9 +27,14 @@ export interface SavedPlayer {
  * Saved players with enough of a season to be worth a search result (the same
  * rule the page uses for noindex: playerIndexable), most goals + assists first.
  */
-export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer[]> {
+export async function savedPlayers(season = playerSeason(), opts: { strict?: boolean } = {}): Promise<SavedPlayer[]> {
   const sql = await readyDb(3_000);
-  if (!sql) return [];
+  // `strict` (the sitemap): "could not read" must not look like "no players",
+  // or a database hiccup publishes a sitemap missing thousands of URLs.
+  if (!sql) {
+    if (opts.strict) throw new Error("saved players: database unavailable");
+    return [];
+  }
   try {
     const rows = (await withTimeout(
       sql`
@@ -46,12 +51,14 @@ export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer
         limit 20000
       ` as unknown as Promise<{ id: number; name: string; apps: number; ga: number }[]>,
       8_000,
-      [],
-    )) as { id: number; name: string; apps: number; ga: number }[];
+      null as unknown as { id: number; name: string; apps: number; ga: number }[],
+    )) as { id: number; name: string; apps: number; ga: number }[] | null;
+    if (!rows) throw new Error("saved players: query timed out");
     return rows
       .filter((r) => r.id && r.name)
       .map((r) => ({ id: r.id, name: r.name, appearances: r.apps, contributions: r.ga }));
-  } catch {
+  } catch (err) {
+    if (opts.strict) throw err;
     return [];
   }
 }

@@ -88,7 +88,9 @@ export async function teamMetadata(slug: string, tab: TeamTab): Promise<Metadata
   const name = data.profile.team.name;
   const season = data.comp ? seasonLabel(data.comp) : "";
   const copy = COPY[tab];
-  const squadSize = tab === "squad" ? (await provider.getSquad(data.id).catch(() => [])).length : 0;
+  // A squad that could not be loaded is not an empty squad: only a successful,
+  // empty answer makes the tab "no content" (a failed read counts as content).
+  const squadSize = tab === "squad" ? await provider.getSquad(data.id).then((list) => list.length, () => 1) : 0;
   const hasContent = teamTabHasContent(tab, { upcoming: data.upcoming.length, recent: data.recent.length, squad: squadSize });
   return buildMetadata({
     title: copy.title(name, season, data.comp?.name).replace(/\s+:/, ":").trim(),

@@ -1,3 +1,4 @@
+import Link from "next/link";
 import type { Lineup, LineupPlayer, Match, MatchEvent } from "@/lib/providers/types";
 import { LineupPitch } from "./LineupPitch";
 import { EmptyState } from "@/components/primitives/EmptyState";
@@ -8,7 +9,18 @@ import { Crest } from "@/components/primitives/Crest";
  * then each team's XI and bench as compact lists — subs show when they came on
  * and for whom, and the coach. Pending/unavailable states per section 10.
  */
-export function LineupsView({ lineups, match, events = [] }: { lineups: Lineup[]; match: Match; events?: MatchEvent[] }) {
+export function LineupsView({
+  lineups,
+  match,
+  events = [],
+  playerSlugs = {},
+}: {
+  lineups: Lineup[];
+  match: Match;
+  events?: MatchEvent[];
+  /** Player id → page slug, for the players who have a page. */
+  playerSlugs?: Record<number, string>;
+}) {
   if (lineups.length === 0) {
     // Don't promise a fixed pre-match timing we can't guarantee — the data
     // provider publishes confirmed lineups around kickoff (not reliably an hour
@@ -31,7 +43,7 @@ export function LineupsView({ lineups, match, events = [] }: { lineups: Lineup[]
       <div className="grid gap-4 md:grid-cols-2">
         {[home, away].filter(Boolean).map((l) => {
           const team = l!.teamId === match.homeTeamId ? match.homeTeam : match.awayTeam;
-          return <TeamLineup key={l!.teamId} lineup={l!} team={team} events={events} />;
+          return <TeamLineup key={l!.teamId} lineup={l!} team={team} events={events} playerSlugs={playerSlugs} />;
         })}
       </div>
     </div>
@@ -47,7 +59,17 @@ function subsFor(events: MatchEvent[], teamId: number) {
   return on;
 }
 
-function TeamLineup({ lineup, team, events }: { lineup: Lineup; team?: Match["homeTeam"]; events: MatchEvent[] }) {
+function TeamLineup({
+  lineup,
+  team,
+  events,
+  playerSlugs,
+}: {
+  lineup: Lineup;
+  team?: Match["homeTeam"];
+  events: MatchEvent[];
+  playerSlugs: Record<number, string>;
+}) {
   const cameOn = subsFor(events, lineup.teamId);
   const bench = [...lineup.bench].sort((a, b) => Number(cameOn.has(b.playerId)) - Number(cameOn.has(a.playerId)));
   return (
@@ -63,7 +85,7 @@ function TeamLineup({ lineup, team, events }: { lineup: Lineup; team?: Match["ho
       <Label>Starting XI</Label>
       <ul>
         {lineup.starters.map((p) => (
-          <Row key={p.playerId} p={p} />
+          <Row key={p.playerId} p={p} slug={playerSlugs[p.playerId]} />
         ))}
       </ul>
 
@@ -77,6 +99,7 @@ function TeamLineup({ lineup, team, events }: { lineup: Lineup; team?: Match["ho
                 <Row
                   key={p.playerId}
                   p={p}
+                  slug={playerSlugs[p.playerId]}
                   dim={!sub}
                   extra={
                     sub ? (
@@ -106,11 +129,18 @@ function Label({ children, className = "" }: { children: React.ReactNode; classN
   return <p className={`mb-1 text-[11px] font-semibold uppercase tracking-wide text-text-muted ${className}`}>{children}</p>;
 }
 
-function Row({ p, dim = false, extra }: { p: LineupPlayer; dim?: boolean; extra?: React.ReactNode }) {
+function Row({ p, slug, dim = false, extra }: { p: LineupPlayer; slug?: string; dim?: boolean; extra?: React.ReactNode }) {
+  const name = `min-w-0 flex-1 truncate text-meta ${dim ? "text-text-secondary" : "text-text-primary"}`;
   return (
     <li className="flex items-center gap-3 py-1.5">
       <span className="tabular w-5 text-right text-[12px] font-semibold text-text-muted">{p.number ?? "–"}</span>
-      <span className={`min-w-0 flex-1 truncate text-meta ${dim ? "text-text-secondary" : "text-text-primary"}`}>{p.name}</span>
+      {slug ? (
+        <Link href={`/player/${slug}`} prefetch={false} className={`${name} hover:underline`}>
+          {p.name}
+        </Link>
+      ) : (
+        <span className={name}>{p.name}</span>
+      )}
       {extra}
       {p.position && <span className="w-5 shrink-0 text-center text-[11px] font-semibold text-text-muted">{p.position}</span>}
     </li>

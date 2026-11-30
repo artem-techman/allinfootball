@@ -14,6 +14,7 @@ import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { canonicalMatchSlug } from "@/lib/seo/matchShare";
 import { loadOrUnavailable } from "@/lib/seo/unavailable";
+import { savedPlayerSlugs } from "@/lib/seo/players";
 import type { Injury, Lineup, Match, MatchEvent, MatchStats, Odds, Standing } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
@@ -148,7 +149,14 @@ export default async function MatchPage({
     await archiveFinishedMatch(match, { events, lineups, stats, h2h }).catch(() => {});
   }
 
-  const bundle: MatchBundle = { match, events, lineups, stats, h2h, standings, odds, highlight };
+  // Which of this match's players have a page (a saved profile): only those are
+  // linked from the scorers and the lineups (audit 2026-11-28, SEO-06).
+  const playerSlugs = await savedPlayerSlugs([
+    ...lineups.flatMap((l) => [...l.starters, ...l.bench].map((p) => p.playerId)),
+    ...events.flatMap((e) => (e.playerId ? [e.playerId] : [])),
+  ]).catch(() => ({}));
+
+  const bundle: MatchBundle = { match, events, lineups, stats, h2h, standings, odds, highlight, playerSlugs };
 
   return (
     <AppShell>

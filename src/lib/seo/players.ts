@@ -3,6 +3,7 @@ import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
 import { readyDb, withTimeout } from "@/lib/db/neon";
 import { PLAYER_INDEX_MIN_MINUTES } from "./entityCopy";
+import { entitySlug } from "@/lib/utils/slug";
 
 /**
  * Player pages for search. The SEO job saves every squad player's season profile
@@ -52,5 +53,33 @@ export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer
       .map((r) => ({ id: r.id, name: r.name, appearances: r.apps, contributions: r.ga }));
   } catch {
     return [];
+  }
+}
+
+/**
+ * The page slug of each of these players we hold a saved profile for (this
+ * season or last). Match pages link only these: a robot is served saved
+ * profiles only, so any other player link would be a 404 for it. One query.
+ */
+export async function savedPlayerSlugs(ids: number[], season = playerSeason()): Promise<Record<number, string>> {
+  const unique = [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
+  if (!unique.length) return {};
+  const sql = await readyDb(3_000);
+  if (!sql) return {};
+  try {
+    const keys = unique.flatMap((id) => [`player:${id}:${season}`, `player:${id}:${season - 1}`]);
+    const rows = (await withTimeout(
+      sql`
+        select (body->'player'->>'id')::int as id, body->'player'->>'name' as name
+        from provider_cache where key = any(${keys})
+      ` as unknown as Promise<{ id: number; name: string }[]>,
+      3_000,
+      [],
+    )) as { id: number; name: string }[];
+    const out: Record<number, string> = {};
+    for (const r of rows) if (r.id && r.name) out[r.id] = entitySlug(r.name, r.id);
+    return out;
+  } catch {
+    return {};
   }
 }

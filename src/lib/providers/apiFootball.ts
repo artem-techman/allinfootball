@@ -168,6 +168,9 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
       return null;
     }
     lastStatusProblem = resp?.subscription && resp.subscription.active === false ? `subscription inactive (ends ${resp.subscription.end})` : null;
+    lastPlan = resp?.subscription
+      ? { plan: resp.subscription.plan ?? null, end: resp.subscription.end ?? null, active: resp.subscription.active !== false }
+      : null;
     return { used: current, limit: typeof limit === "number" && limit > 0 ? limit : null };
   } catch (err) {
     lastStatusProblem = `fetch failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -177,6 +180,9 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
 
 /** Why the last /status read failed, for the private health check (never the key). */
 export let lastStatusProblem: string | null = null;
+
+/** The subscription as /status last described it, for the owner alerts. */
+export let lastPlan: { plan: string | null; end: string | null; active: boolean } | null = null;
 
 /**
  * How important a call is. Under quota pressure we shed the least important

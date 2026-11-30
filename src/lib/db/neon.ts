@@ -179,6 +179,14 @@ const SCHEMA: string[] = [
     sent_at   timestamptz not null default now(),
     primary key (user_id, match_id, kind)
   )`,
+  // Consecutive failures per background job, so the owner is mailed when one
+  // keeps failing and not for a single slow run.
+  `create table if not exists job_health (
+    job         text        primary key,
+    fails       integer     not null default 0,
+    last_error  text,
+    updated_at  timestamptz not null default now()
+  )`,
   // Telegram channel posts: one row per post key, claimed before sending.
   `create table if not exists telegram_posts (
     key         text        primary key,
@@ -246,7 +254,7 @@ const SCHEMA: string[] = [
   `do $$ declare t text; begin
      for t in select tablename from pg_tables where schemaname = 'public' and tablename = any(array[
        'feedback','live_snapshot','match_archive','users','login_codes','sessions','potm_votes','email_log',
-       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks'])
+       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks','job_health'])
      loop execute format('alter table public.%I enable row level security', t); end loop;
    end $$`,
 ];

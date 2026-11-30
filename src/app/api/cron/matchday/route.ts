@@ -4,6 +4,7 @@ import { readyDb } from "@/lib/db/neon";
 import { emailEnabled, sendEmail, SITE_URL } from "@/lib/email";
 import { preMatchEmail, resultEmail } from "@/lib/email/matchday";
 import type { Match } from "@/lib/providers/types";
+import { jobFailed, jobOk } from "@/lib/alerts";
 
 /**
  * GET /api/cron/matchday — every 5 minutes (Vercel Cron, CRON_SECRET). For each
@@ -27,6 +28,15 @@ export async function GET(request: Request) {
   const sql = await readyDb(8_000);
   if (!sql) return NextResponse.json({ error: "database unavailable" }, { status: 503 });
 
+  try {
+    return NextResponse.json(await run(sql));
+  } catch (err) {
+    await jobFailed("matchday", err);
+    return NextResponse.json({ error: err instanceof Error ? err.message : String(err) }, { status: 500 });
+  }
+}
+
+async function run(sql: NonNullable<Awaited<ReturnType<typeof readyDb>>>) {
   const subs = (await sql`
     select id, email, club_team_id, club_team_name, unsubscribe_token from users
     where matchday_email and club_team_id is not null
@@ -69,7 +79,8 @@ export async function GET(request: Request) {
     }
   }
   if (sent) console.info(`[cron:matchday] sent ${sent} email(s)`);
-  return NextResponse.json({ clubs: byClub.size, subscribers: subs.length, sent });
+  await jobOk("matchday");
+  return { clubs: byClub.size, subscribers: subs.length, sent };
 }
 
 /** The subscribers who have not been sent this email yet. */

@@ -1,4 +1,4 @@
-import type { MatchStats } from "@/lib/providers/types";
+import type { Match, MatchStats } from "@/lib/providers/types";
 import { StatComparisonBar } from "./StatComparisonBar";
 import { EmptyState } from "@/components/primitives/EmptyState";
 
@@ -10,12 +10,21 @@ import { EmptyState } from "@/components/primitives/EmptyState";
 export function StatsView({
   home,
   away,
+  status = "scheduled",
 }: {
   home?: MatchStats;
   away?: MatchStats;
+  status?: Match["status"];
 }) {
   if (!home && !away) {
-    return <EmptyState title="Stats available once the match begins" />;
+    // "Once the match begins" is only true before it has.
+    const title =
+      status === "scheduled"
+        ? "Stats available once the match begins"
+        : status === "live" || status === "ht"
+          ? "Stats will appear here shortly"
+          : "Stats unavailable for this match";
+    return <EmptyState title={title} />;
   }
 
   const rows: { label: string; h?: number; a?: number; suffix?: string }[] = [

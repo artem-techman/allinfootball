@@ -53,8 +53,8 @@ export function liveMinuteLabel(m: Pick<Match, "minute" | "extraMinute">): strin
 
 /**
  * How far a match has progressed, as a sortable tuple: [phase, clock, goals].
- * Phase 0 = not started, 1 = in play (incl. half time), 2 = over (finished or
- * called off). Used to keep live views MONOTONIC: responses can arrive out of
+ * Phase 0 = not started, 1 = in play (incl. half time and a suspension), 2 =
+ * over (finished or called off). Used to keep live views MONOTONIC: responses can arrive out of
  * order (different server instances, caches of different ages), and a reading
  * that is behind one we've already shown must never move the clock or score
  * backwards, or bring a finished match back to life.
@@ -67,6 +67,9 @@ export function matchProgress(m: Match): [number, number, number] {
     case "ht":
       return [1, 45 * 100 + 99, goals]; // after any first-half added time, before 46'
     case "live":
+    // A stoppage (weather, crowd trouble) is still phase 1: play can resume, and
+    // a later live reading must be able to replace it (audit 2026-11-28, BUG-04).
+    case "suspended":
       return [1, (m.minute ?? 0) * 100 + (m.extraMinute ?? 0), goals];
     default:
       return [2, 0, goals];

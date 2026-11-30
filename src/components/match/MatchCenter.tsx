@@ -30,6 +30,8 @@ export interface MatchBundle {
   standings: Standing[];
   odds?: Odds;
   highlight?: Highlight;
+  /** Player id → page slug, for the players who have a page. */
+  playerSlugs?: Record<number, string>;
 }
 
 const IN_PLAY_POLL_MS = 30_000; // matches the server's 30s live TTL
@@ -40,8 +42,11 @@ const OVERDUE_WINDOW_MS = 4 * 60 * 60_000; // "scheduled" well past kickoff = st
 /** How often to refresh this match, or null when it can't change any more. */
 function pollInterval(m: Match, now = Date.now()): number | null {
   if (m.status === "live" || m.status === "ht") return IN_PLAY_POLL_MS;
-  if (m.status !== "scheduled") return null;
   const toKickoff = new Date(m.kickoffUtc).getTime() - now;
+  // Suspended play usually resumes the same day: keep checking, at the slower
+  // rate, for as long as a same-day restart is plausible.
+  if (m.status === "suspended") return -toKickoff < OVERDUE_WINDOW_MS ? PRE_MATCH_POLL_MS : null;
+  if (m.status !== "scheduled") return null;
   // Kickoff time has passed but we still say "scheduled": either our copy is
   // behind or the start is delayed — poll at the in-play rate until it flips.
   if (toKickoff <= 0) return -toKickoff < OVERDUE_WINDOW_MS ? IN_PLAY_POLL_MS : null;
@@ -167,7 +172,7 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
         <ShareSheet match={match} />
       </div>
       {degraded && <ErrorBanner />}
-      <MatchHeader match={match} events={events} />
+      <MatchHeader match={match} events={events} playerSlugs={bundle.playerSlugs} />
       {intro}
 
       {/* tab bar */}
@@ -206,21 +211,29 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
             JavaScript. The other tabs render only when opened. */}
         <div role="tabpanel" hidden={tab !== "lineups"}>
           <h2 className="sr-only">{fixtureName} lineups</h2>
-          <LineupsView lineups={lineups} match={match} events={events} />
+          <LineupsView lineups={lineups} match={match} events={events} playerSlugs={bundle.playerSlugs} />
         </div>
         <div role="tabpanel" hidden={tab !== "stats"}>
           <h2 className="sr-only">{fixtureName} match stats</h2>
-          <StatsView home={homeStats} away={awayStats} />
+          <StatsView home={homeStats} away={awayStats} status={match.status} />
         </div>
         {tab === "highlights" && <HighlightsTab highlight={bundle.highlight} status={match.status} />}
-        {tab === "h2h" && <HeadToHead fixtures={bundle.h2h} match={match} />}
-        {tab === "table" && (
+        {/* Head-to-head and the table are in the HTML too: the page's description
+            promises them, and their links to past meetings and to every club in
+            the league are how a visitor (or a crawler) gets from a match to the
+            rest of the site (audit 2026-11-28, SEO-06). */}
+        <div role="tabpanel" hidden={tab !== "h2h"}>
+          <h2 className="sr-only">{fixtureName} head-to-head: recent meetings</h2>
+          <HeadToHead fixtures={bundle.h2h} match={match} />
+        </div>
+        <div role="tabpanel" hidden={tab !== "table"}>
+          <h2 className="sr-only">{match.competition?.name ?? "League"} table</h2>
           <StandingsTable
             rows={bundle.standings}
             highlightTeamIds={[match.homeTeamId, match.awayTeamId]}
             focusTeamIds={[match.homeTeamId, match.awayTeamId]}
           />
-        )}
+        </div>
         {tab === "odds" && <OddsView odds={bundle.odds} match={match} />}
       </div>
 

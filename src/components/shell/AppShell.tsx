@@ -1,4 +1,5 @@
 import type { ReactNode } from "react";
+import { NavProgress } from "./NavProgress";
 import { Sidebar } from "./Sidebar";
 import { MobileNav } from "./MobileNav";
 import { PageTransition } from "./PageTransition";
@@ -38,6 +39,7 @@ export function AppShell({
         Skip to content
       </a>
 
+      <NavProgress />
       {/* mobile top bar (sidebar collapses below 820px) */}
       <div className="sticky top-0 z-40 flex items-center justify-between border-b border-hairline bg-card px-4 py-3 min-[821px]:hidden">
         <Logo />

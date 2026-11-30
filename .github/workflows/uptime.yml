@@ -1,0 +1,37 @@
+# An outside check that the site answers. It runs on GitHub, not on the site's
+# own hosting, so it still works when the hosting or a deploy is what broke.
+# A failed run emails the repository owner (GitHub's own notification).
+# The requests use curl's user agent, which the site serves from saved data,
+# so this can never spend API-Football quota.
+name: Uptime
+
+on:
+  schedule:
+    - cron: "7,22,37,52 * * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Home page answers
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o /dev/null -w "%{http_code}" --max-time 20 https://myfootballtracker.com/ || true)
+            [ "$code" = "200" ] && exit 0
+            echo "attempt $attempt: home page answered $code"
+            sleep 30
+          done
+          exit 1
+      - name: Health check is not "down"
+        run: |
+          for attempt in 1 2 3; do
+            code=$(curl -s -o health.json -w "%{http_code}" --max-time 20 https://myfootballtracker.com/api/health || true)
+            [ "$code" = "200" ] && exit 0
+            echo "attempt $attempt: health answered $code: $(cat health.json 2>/dev/null)"
+            sleep 30
+          done
+          exit 1

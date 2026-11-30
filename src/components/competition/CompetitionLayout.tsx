@@ -16,6 +16,13 @@ const TABS: { id: CompetitionTab; label: string }[] = [
   { id: "news", label: "News" },
 ];
 
+const TAB_HEADING: Record<CompetitionTab, string> = {
+  fixtures: "fixtures and results",
+  table: "table",
+  scorers: "top scorers",
+  news: "news",
+};
+
 const LEAGUE_LOGO = (id: number) => `https://media.api-sports.io/football/leagues/${id}.png`;
 
 /** Switcher order: the natural competition order — Premier League first, World
@@ -56,7 +63,8 @@ export async function CompetitionLayout({
     <AppShell wide>
       <JsonLd
         data={breadcrumb([
-          { name: "Competitions", path: "/competition/premier-league" },
+          // /competition/premier-league itself is a redirect: point at a real page.
+          { name: "Competitions", path: "/competition/premier-league/table" },
           { name: comp.name, path: `/competition/${slug}/${active}` },
         ])}
       />
@@ -83,9 +91,11 @@ export async function CompetitionLayout({
       </div>
 
       <header className="mb-5 flex items-center gap-4">
-        <Crest src={LEAGUE_LOGO(comp.leagueId)} name={comp.name} size={52} />
+        <Crest src={LEAGUE_LOGO(comp.leagueId)} name={comp.name} size={52} priority />
         <div>
-          <h1 className="text-greeting text-text-primary">{title ?? comp.name}</h1>
+          {/* Each tab is its own page and says so: all four were headed
+              "Premier League" (audit 2026-11-28, SEO-08). */}
+          <h1 className="text-greeting text-text-primary">{title ?? `${comp.name} ${TAB_HEADING[active]}`}</h1>
           <p className="mt-0.5 text-meta text-text-secondary">
             {subtitle ?? `${comp.country} · Season ${seasonLabel}`}
           </p>

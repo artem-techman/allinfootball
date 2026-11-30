@@ -35,6 +35,7 @@ export function TeamProfileView({
   upcoming,
   squad,
   standings,
+  summary,
 }: {
   profile: TeamProfile;
   slug: string;
@@ -43,6 +44,8 @@ export function TeamProfileView({
   upcoming: Match[];
   squad: Player[];
   standings: Standing[];
+  /** Position, form, last result and next match as plain sentences (overview). */
+  summary?: string;
 }) {
   const { team } = profile;
   const label = TABS.find((t) => t.id === tab)?.label ?? "";
@@ -53,7 +56,7 @@ export function TeamProfileView({
   return (
     <div className="space-y-5">
       <header className="flex items-center gap-4 rounded-card border border-hairline bg-card p-card">
-        <Crest src={team.crest} name={team.name} size={64} />
+        <Crest src={team.crest} name={team.name} size={64} priority />
         <div>
           <h1 className="text-greeting text-text-primary">{tab === "overview" ? team.name : `${team.name} ${label.toLowerCase()}`}</h1>
           <p className="mt-0.5 text-meta text-text-secondary">
@@ -80,6 +83,8 @@ export function TeamProfileView({
           </Link>
         ))}
       </nav>
+
+      {tab === "overview" && summary && <p className="px-1 text-body leading-relaxed text-text-secondary">{summary}</p>}
 
       {tab === "overview" && (
         <div className="grid gap-4 lg:grid-cols-2">

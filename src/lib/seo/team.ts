@@ -7,6 +7,8 @@ import { getCompetitionByLeagueId, isInScope, type CompetitionConst } from "@/li
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "./metadata";
 import { seasonLabel } from "./competition";
+import { loadOrUnavailable } from "./unavailable";
+import { teamTabHasContent } from "./entityCopy";
 import type { Match } from "@/lib/providers/types";
 
 /**
@@ -67,7 +69,9 @@ const COPY: Record<TeamTab, { title: (n: string, s: string, comp?: string) => st
 export const loadTeam = cache(async (slug: string) => {
   const id = idFromSlug(slug);
   if (!id) return undefined;
-  const profile = await provider.getTeam(id).catch(() => undefined);
+  // undefined: no team with this id in our competitions (a real 404). A throw
+  // (the fixture lists could not be read) must not be answered as "not found".
+  const profile = await loadOrUnavailable("This team", () => provider.getTeam(id));
   if (!profile) return undefined;
   const [recent, upcoming] = await Promise.all([
     provider.getTeamFixtures(id, { last: 60 }).catch(() => [] as Match[]),
@@ -84,11 +88,17 @@ export async function teamMetadata(slug: string, tab: TeamTab): Promise<Metadata
   const name = data.profile.team.name;
   const season = data.comp ? seasonLabel(data.comp) : "";
   const copy = COPY[tab];
+  // A squad that could not be loaded is not an empty squad: only a successful,
+  // empty answer makes the tab "no content" (a failed read counts as content).
+  const squadSize = tab === "squad" ? await provider.getSquad(data.id).then((list) => list.length, () => 1) : 0;
+  const hasContent = teamTabHasContent(tab, { upcoming: data.upcoming.length, recent: data.recent.length, squad: squadSize });
   return buildMetadata({
     title: copy.title(name, season, data.comp?.name).replace(/\s+:/, ":").trim(),
     description: copy.description(name, season || "this season", data.comp?.name),
     path: teamPath(data.canonical, tab),
-    // The league table already has its own page: this one shouldn't compete with it.
-    ...(tab === "table" ? { robots: { index: false, follow: true } } : {}),
+    // The league table already has its own page: this one shouldn't compete with
+    // it. A tab with nothing on it ("No upcoming fixtures", 19 words) stays out
+    // of the index too (audit 2026-11-28, SEO-10).
+    ...(tab === "table" || !hasContent ? { robots: { index: false, follow: true } } : {}),
   });
 }

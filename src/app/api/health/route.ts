@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches, secretMatches } from "@/lib/auth/secret";
 import { brownoutLevel, lastStatusProblem } from "@/lib/providers/apiFootball";
 import { readLiveSnapshot } from "@/lib/db/matchStore";
 import { db as rawDb, dbProvider, lastDbError, readyDb } from "@/lib/db/neon";
@@ -55,8 +56,10 @@ export async function GET(request: Request) {
           ? "degraded"
           : "ok";
 
+  // The token is accepted as a Bearer header (preferred: a query string ends up
+  // in logs) or as ?token= for a plain uptime monitor; compared in constant time.
   const token = process.env.HEALTH_TOKEN;
-  const authed = !!token && new URL(request.url).searchParams.get("token") === token;
+  const authed = bearerMatches(request, token) || secretMatches(new URL(request.url).searchParams.get("token"), token);
   const body = {
     status,
     db,
@@ -70,6 +73,7 @@ export async function GET(request: Request) {
           liveSnapshotAgeSeconds: snapshot ? Math.round(snapshot.ageSeconds) : null,
           storeLiveAgeSeconds: worker?.liveAgeS ?? null,
           providerProblem: lastStatusProblem,
+          dbPingMs: sql ? await pingMs(sql) : null,
           dbProvider: dbProvider(),
           dbError: db ? null : (lastDbError ?? (await probeDb())),
         }
@@ -81,10 +85,25 @@ export async function GET(request: Request) {
   });
 }
 
+/** The median round trip of five trivial queries: the function-to-database distance. */
+async function pingMs(sql: NonNullable<Awaited<ReturnType<typeof readyDb>>>): Promise<number | null> {
+  try {
+    const times: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const t = performance.now();
+      await sql`select 1`;
+      times.push(performance.now() - t);
+    }
+    return Math.round(times.sort((a, b) => a - b)[2] * 10) / 10;
+  } catch {
+    return null;
+  }
+}
+
 /** Why the database is unreachable (private health check only). */
 async function probeDb(): Promise<string> {
   const sql = rawDb();
-  if (!sql) return "no DATABASE_URL";
+  if (!sql) return "no SUPABASE_DB_URL";
   try {
     await sql`select 1`;
     return "select 1 ok (schema setup slow or failing)";

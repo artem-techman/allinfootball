@@ -180,10 +180,11 @@ Logo component renders the 42soccer wordmark with a black rounded-square mark ca
 ---
 
 ## 10. ERROR, EMPTY, AND EDGE STATES (mandatory)
-- Loading: a skeleton on every data section, never a blank flash.
+- Loading: a skeleton on every data section, never a blank flash. Exception (audit 2026-11-28, SEO-09): the home page, /news and /feed have no route-level loading skeleton, because it made their whole content arrive in a hidden block that crawlers which do not run scripts never see; a progress bar across the top (NavProgress) marks the navigation instead. Sections that load in the browser keep their skeletons.
 - Empty states, each distinct: no matches on a date ("No matches in your competitions on this day"), lineups not posted ("Lineups confirmed about 1 hour before kickoff"), stats before kickoff ("Stats available once the match begins"), no standings for a knockout stage, empty news river.
 - Provider 429 and 5xx: exponential backoff with jitter inside the adapter, serve last-good cached data if available, surface a small non-blocking "Data may be delayed" banner. Never crash a page.
 - Missing fields: render "-" for null scores and stats, never "undefined" or "NaN". xG block self-hides if both teams lack xG.
+- One deliberate exception to "never crash a page" (audit 2026-11-28, SEO-01): when a match, team, player or round page cannot establish whether its entity exists (the fixture lists or the lookup failed and nothing is saved), it throws `TemporarilyUnavailable` and the response is the error page with a 5xx status. Answering 404 there told Google to drop valid URLs, and a 200 with an empty shell would be indexed as a thin page. The error page retries by itself. The sitemap does the same instead of publishing a partial list. Anything short of "cannot tell if this exists" still degrades in place.
 - Match statuses: render postponed, cancelled, abandoned, suspended distinctly, with no live minute.
 - World Cup transition: group stage (12 groups plus third-place ranking) then knockout, where standings do not apply (show a bracket placeholder or hide the Table tab). Drive everything off groupLabel and stage, never a hardcoded match count.
 - Live lifecycle: show the LIVE pulse and minute only for 'live', "HT" for 'ht', and stop client polling when no on-screen match is live or ht.

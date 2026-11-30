@@ -31,6 +31,8 @@ import type { Match } from "@/lib/providers/types";
 const DAY = 24 * 3600_000;
 const ARCHIVE_BATCHES_PER_RUN = 5; // ≤ 100 matches
 const H2H_PER_RUN = 12;
+const H2H_HORIZON_DAYS = 10;
+const H2H_RECHECK_DAYS = 12; // longer than the horizon: once per fixture
 const TEAMS_PER_RUN = 8; // 2 requests each
 const PLAYER_TEAMS_PER_RUN = 6; // ~2 requests each
 const INJURY_REQUESTS_PER_RUN = 3; // 20 fixtures each
@@ -75,8 +77,15 @@ export async function warmForCrawlers(): Promise<WarmReport> {
     const done = await archivedIds(finished);
     // Matches the provider can't give complete detail for yet (goal events
     // missing) are parked for a week instead of being re-requested every run.
-    const parked = await lastGoodSavedAt(finished.filter((id) => !done.has(id)).map((id) => `archiveskip:${id}`));
-    const todo = finished.filter((id) => !done.has(id) && now - (parked.get(`archiveskip:${id}`) ?? 0) > 7 * DAY);
+    // A match still inside the archive's one-day wait for lineups and stats is
+    // only held back for two hours, then asked for again: parking it for the
+    // week left its page without detail for crawlers all that time.
+    const open = finished.filter((id) => !done.has(id));
+    const parked = await lastGoodSavedAt(open.flatMap((id) => [`archiveskip:${id}`, `archivewait:${id}`]));
+    const todo = open.filter(
+      (id) => now - (parked.get(`archiveskip:${id}`) ?? 0) > 7 * DAY && now - (parked.get(`archivewait:${id}`) ?? 0) > 2 * 3600_000,
+    );
+    const kickoffOf = new Map(all.map((m) => [m.id, Date.parse(m.kickoffUtc)]));
     report.archivePending = todo.length;
     for (let b = 0; b < ARCHIVE_BATCHES_PER_RUN && b * 20 < todo.length; b += 1) {
       const chunk = todo.slice(b * 20, b * 20 + 20);
@@ -88,22 +97,29 @@ export async function warmForCrawlers(): Promise<WarmReport> {
       }
       const nowDone = await archivedIds(chunk);
       report.archived += nowDone.size;
-      for (const id of chunk) if (!nowDone.has(id)) await saveLastGood(`archiveskip:${id}`, 1);
+      for (const id of chunk) {
+        if (nowDone.has(id)) continue;
+        const waiting = now - (kickoffOf.get(id) ?? 0) < DAY;
+        await saveLastGood(waiting ? `archivewait:${id}` : `archiveskip:${id}`, 1);
+      }
     }
     report.archivePending = Math.max(0, report.archivePending - report.archived);
   } catch (err) {
     report.errors.push(`archive: ${err instanceof Error ? err.message : String(err)}`);
   }
 
-  // 2. Head-to-head for the next 14 days (preview content on upcoming match pages).
+  // 2. Head-to-head for the next 10 days (preview content on upcoming match
+  //    pages). A pair's history only changes when the two meet, so it is read
+  //    once per fixture, not daily: daily over 14 days was 567 requests on a
+  //    Saturday, a twelfth of the plan (audit 2026-11-28, PERF-07).
   try {
-    const upcoming = all.filter((m) => m.status === "scheduled" && Date.parse(m.kickoffUtc) - now < 14 * DAY && Date.parse(m.kickoffUtc) > now);
+    const upcoming = all.filter((m) => m.status === "scheduled" && Date.parse(m.kickoffUtc) - now < H2H_HORIZON_DAYS * DAY && Date.parse(m.kickoffUtc) > now);
     const keyOf = (m: Match) => `h2h:${m.homeTeamId}:${m.awayTeamId}:5`;
     // A "checked" marker per pair: teams that have never met return nothing,
     // and an empty result isn't stored — the marker stops a daily re-request.
     const checkOf = (m: Match) => `h2hchecked:${m.homeTeamId}:${m.awayTeamId}`;
     const saved = await lastGoodSavedAt(upcoming.map(checkOf));
-    const stale = upcoming.filter((m) => now - (saved.get(checkOf(m)) ?? 0) > DAY);
+    const stale = upcoming.filter((m) => now - (saved.get(checkOf(m)) ?? 0) > H2H_RECHECK_DAYS * DAY);
     report.h2hPending = stale.length;
     for (const m of stale.slice(0, H2H_PER_RUN)) {
       report.calls += 1;
@@ -126,7 +142,10 @@ export async function warmForCrawlers(): Promise<WarmReport> {
     report.teamsPending = stale.length;
     for (const t of stale.slice(0, TEAMS_PER_RUN)) {
       report.calls += 2;
-      const [team, squad] = await Promise.all([provider.getTeam(t).catch(() => undefined), provider.getSquad(t).catch(() => [])]);
+      const [loaded, squad] = await Promise.all([provider.getTeam(t).catch(() => undefined), provider.getSquad(t).catch(() => [])]);
+      // A profile rebuilt from the fixture lists (the real one failed to load)
+      // is a stand-in for one page view, not something to save for a week.
+      const team = loaded?.partial ? undefined : loaded;
       if (team) await saveLastGood(`team:${t}`, team);
       if (squad.length) await saveLastGood(`squad:${t}`, squad);
       if (team) report.teamsWarmed += 1;

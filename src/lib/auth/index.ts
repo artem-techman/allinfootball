@@ -76,6 +76,13 @@ async function db() {
   return sql;
 }
 
+/** Whether an account already exists for this address. */
+export async function accountExists(email: string): Promise<boolean> {
+  const sql = await db();
+  const rows = (await sql`select 1 from users where email = ${email} limit 1`) as unknown[];
+  return rows.length > 0;
+}
+
 /** Issue a code for this address, or explain why not (rate limit). */
 export async function createLoginCode(email: string): Promise<{ code: string } | { error: "too_soon" | "too_many" }> {
   const sql = await db();
@@ -105,10 +112,17 @@ export async function verifyLoginCode(email: string, code: string): Promise<User
   `) as { id: number; code_hash: string; attempts: number; expires_at: string }[];
   const row = rows[0];
   if (!row || new Date(row.expires_at).getTime() < Date.now()) return { error: "expired" };
-  if (row.attempts >= MAX_ATTEMPTS) return { error: "locked" };
+  // Take one of the code's attempts BEFORE checking the guess, in one statement:
+  // reading the count and adding to it separately let requests sent together
+  // each see "attempts left" and all be checked (audit 2026-11-28, SEC-07).
+  const claimed = (await sql`
+    update login_codes set attempts = attempts + 1
+    where id = ${row.id} and attempts < ${MAX_ATTEMPTS}
+    returning attempts
+  `) as { attempts: number }[];
+  if (!claimed.length) return { error: "locked" };
   if (!equalHex(row.code_hash, hmac(`${email}:${code}`))) {
-    await sql`update login_codes set attempts = attempts + 1 where id = ${row.id}`;
-    return { error: row.attempts + 1 >= MAX_ATTEMPTS ? "locked" : "invalid" };
+    return { error: claimed[0].attempts >= MAX_ATTEMPTS ? "locked" : "invalid" };
   }
   await sql`update login_codes set consumed_at = now() where id = ${row.id}`;
   const users = (await sql`

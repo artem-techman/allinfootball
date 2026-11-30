@@ -132,7 +132,9 @@ async function tick(gen: number) {
     if (gen !== generation) return;
     // Keep last-good real data; never fake it.
     update({ degraded: true, noKey: false, matches: state.matches ?? [] });
-    scheduleNext(gen, false);
+    // One failed request must not park the feed for five minutes while matches
+    // are on: retry at the live rate if any were showing.
+    scheduleNext(gen, (state.matches?.length ?? 0) > 0);
   }
 }
 

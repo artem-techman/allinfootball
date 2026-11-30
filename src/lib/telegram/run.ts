@@ -155,7 +155,35 @@ async function goals(sql: Sql, fixtures: Match[], report: RunReport) {
     const posted = (await sql`select key from telegram_posts where kind = 'goal' and status = 'sent' and key like ${`goal:${m.id}:%`}`) as { key: string }[];
     const announced = Math.max(-1, ...posted.map((r) => r.key.split(":")[2].split("-").map(Number).reduce((a, b) => a + b, 0)));
     if (announced > total) {
-      await post(sql, `disallowed:${m.id}:${score}`, "disallowed", report, () => postText(disallowedMessage(m)));
+      const key = `disallowed:${m.id}:${score}`;
+      await post(sql, key, "disallowed", report, () => postText(disallowedMessage(m)));
+      // Once the correction is out, forget the scores above the current one.
+      // Otherwise "announced" stayed at the ruled-out score and the next real
+      // goal, which brings the total back to it, was never posted (audit
+      // 2026-11-28, BUG-15). Their keys are freed so they can be used again.
+      // "Out" = sent, or failed for good (three attempts): either way the old
+      // scores must stop counting, or the next real goal is never announced.
+      const corrected = (await sql`
+        select 1 from telegram_posts where key = ${key} and (status = 'sent' or (status = 'failed' and attempts >= 3))
+      `) as unknown[];
+      if (corrected.length) {
+        const above = (prefix: string) =>
+          posted
+            .map((r) => r.key.split(":")[2])
+            .filter((sc) => sc.split("-").map(Number).reduce((a, b) => a + b, 0) > total)
+            .map((sc) => `${prefix}:${m.id}:${sc}`);
+        // The correction's own key is freed too: a second goal ruled out at the
+        // same score later in the match needs its own correction.
+        const stale = [...above("goal"), ...above("seen"), key];
+        if (stale.length) {
+          await sql`
+            update telegram_posts
+            set key = key || ':void:' || floor(extract(epoch from now()))::text,
+                status = case when kind = 'disallowed' then status else 'void' end
+            where key = any(${stale})
+          `;
+        }
+      }
       continue;
     }
     if (total === 0 || announced >= total) continue;

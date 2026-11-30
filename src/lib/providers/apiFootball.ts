@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 
-import { swr, TTL } from "@/lib/cache";
+import { LIVE_STALE_MAX_MS, swr, TTL } from "@/lib/cache";
 import {
   COMPETITIONS,
   getCompetitionByLeagueId,
@@ -9,7 +9,8 @@ import {
 } from "@/lib/constants/competitions";
 import { entitySlug } from "@/lib/utils/slug";
 import { mapStatus } from "./statusMap";
-import { seasonYearFor } from "@/lib/season";
+import { seasonIsOver } from "@/lib/season";
+import { decodeName } from "@/lib/utils/names";
 import { isSavedCopy, withLastGood } from "@/lib/db/lastGood";
 import type {
   Competition,
@@ -168,6 +169,9 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
       return null;
     }
     lastStatusProblem = resp?.subscription && resp.subscription.active === false ? `subscription inactive (ends ${resp.subscription.end})` : null;
+    lastPlan = resp?.subscription
+      ? { plan: resp.subscription.plan ?? null, end: resp.subscription.end ?? null, active: resp.subscription.active !== false }
+      : null;
     return { used: current, limit: typeof limit === "number" && limit > 0 ? limit : null };
   } catch (err) {
     lastStatusProblem = `fetch failed: ${err instanceof Error ? err.message : String(err)}`;
@@ -177,6 +181,9 @@ export async function dailyUsage(): Promise<{ used: number; limit: number | null
 
 /** Why the last /status read failed, for the private health check (never the key). */
 export let lastStatusProblem: string | null = null;
+
+/** The subscription as /status last described it, for the owner alerts. */
+export let lastPlan: { plan: string | null; end: string | null; active: boolean } | null = null;
 
 /**
  * How important a call is. Under quota pressure we shed the least important
@@ -246,10 +253,26 @@ let lastLimitDay: number | null = null;
 export const CRAWLER_UA =
   /bot\b|bot\/|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|whatsapp|telegrambot|semrush|ahrefs|mj12|dotbot|petalbot|yandex|baidu|duckduck|applebot|inspectiontool|lighthouse|headlesschrome|python-requests|curl\//i;
 
+/**
+ * Assistants fetching a page because a person just asked them something
+ * (ChatGPT, Perplexity, Claude and others browsing on a user's behalf). Each
+ * request stands for a real reader who wants the score as it is now, so they
+ * are served like a browser: live data, under the same rate limits. ChatGPT's
+ * agent used to fall under CRAWLER_UA (its user agent ends in "openai.com/bot")
+ * and was given saved data, while Perplexity's and Claude's were not: now all
+ * are treated alike (audit 2026-11-28, AEO-03). Exported for tests.
+ */
+export const ASSISTANT_UA = /ChatGPT-User|Perplexity-User|Claude-User|MistralAI-User|DuckAssistBot|Gemini-Deep-Research/i;
+
+/** Whether this user agent is served saved data only. Pure, exported for tests. */
+export function isCrawlerUa(ua: string): boolean {
+  return CRAWLER_UA.test(ua) && !ASSISTANT_UA.test(ua);
+}
+
 export async function isCrawlerRequest(): Promise<boolean> {
   try {
     const ua = (await headers()).get("user-agent") ?? "";
-    return CRAWLER_UA.test(ua);
+    return isCrawlerUa(ua);
   } catch {
     return false; // outside a request (cron jobs, the worker): not a crawler
   }
@@ -505,7 +528,9 @@ export function mapFixture(raw: RawFixture): Match {
   const home = mapTeam(raw.teams.home);
   const away = mapTeam(raw.teams.away);
   // Only surface a minute for in-play matches; never for scheduled/finished/etc.
-  const inPlay = status === "live";
+  // A suspended match keeps the minute it stopped at: without it the suspended
+  // reading ranked behind the live one it replaces and was thrown away.
+  const inPlay = status === "live" || status === "suspended";
   return {
     id: raw.fixture.id,
     slug: entitySlug(`${raw.teams.home.name}-${raw.teams.away.name}`, raw.fixture.id),
@@ -645,15 +670,7 @@ export function fixLegacyEvents(events: MatchEvent[], version: number | null | u
   );
 }
 
-/** Decode HTML entities the provider sometimes leaves in names ("O&apos;runov"). */
-export function decodeName(name: string | null | undefined): string | undefined {
-  if (!name) return undefined;
-  return name
-    .replace(/&apos;|&#0?39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)));
-}
+export { decodeName };
 
 interface RawKit {
   primary?: string | null;
@@ -679,7 +696,7 @@ function mapLineupPlayer(p: RawLineupPlayer): LineupPlayer {
   const [row, col] = (p.grid ?? "").split(":").map((n) => Number(n));
   return {
     playerId: p.id ?? 0,
-    name: p.name,
+    name: decodeName(p.name) ?? p.name,
     number: p.number ?? undefined,
     position: p.pos ?? undefined,
     gridRow: Number.isFinite(row) ? row : undefined,
@@ -694,7 +711,7 @@ export function mapLineup(raw: RawLineup, matchId: number): Lineup {
     formation: raw.formation ?? undefined,
     starters: raw.startXI.map((s) => mapLineupPlayer(s.player)),
     bench: raw.substitutes.map((s) => mapLineupPlayer(s.player)),
-    coachName: raw.coach?.name,
+    coachName: decodeName(raw.coach?.name),
     kit: mapKit(raw.team.colors?.player),
     keeperKit: mapKit(raw.team.colors?.goalkeeper),
   };
@@ -1228,7 +1245,7 @@ export const apiFootball: FootballProvider = {
     // live-detail batch layered on top (see scoped.ts), so the list itself can
     // refresh slowly — past seasons are immutable.
     const comp = getCompetitionByLeagueId(leagueId);
-    const past = comp != null && season < seasonYearFor(comp);
+    const past = comp != null && seasonIsOver(comp, season);
     const ttl = past ? 24 * 60 * 60 : TTL.seasonFixtures;
     // A saved copy served because the provider was slow is kept only a minute,
     // so this instance picks up the fresh list as soon as it lands.
@@ -1477,7 +1494,7 @@ export async function getFixtureBundles(
         }
       }
       return list;
-    });
+    }, { maxStaleMs: LIVE_STALE_MAX_MS }); // a frozen batch is served for three minutes, then it is an error
     for (const b of bundles) out.set(b.match.id, b);
   }
   return out;

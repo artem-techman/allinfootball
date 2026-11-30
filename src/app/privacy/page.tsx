@@ -18,15 +18,20 @@ export const metadata: Metadata = buildMetadata({
  *    session_id, user_agent)
  *  - analytics: GA4 via NEXT_PUBLIC_GA_ID in src/app/layout.tsx
  *  - browser storage: sidebar, feedback-card and highlights-mute preferences
+ *  - accounts: src/lib/auth (email, club, matchday-email choice, last sign-in,
+ *    sign-in method, country)
+ *  - club picks: src/lib/club/picks.ts (club, visitor cookie id, country, account)
+ *  - rate limits: src/lib/ratelimit (a hash of the IP address, kept two days)
  */
 export default function PrivacyPage() {
   return (
-    <LegalLayout title="Privacy Policy" updated="2 October 2026">
+    <LegalLayout title="Privacy Policy" updated="30 November 2026">
       <LegalSection heading="The short version">
         <p>
-          There are no accounts on My Football Tracker, so there is no profile, password or login
-          to collect. We measure page views with Google Analytics, and we store feedback only if you
-          send it. We don&apos;t sell data and we don&apos;t run betting ads.
+          You can use My Football Tracker without an account. If you choose to sign in, we store
+          your email address and the club you follow. We measure page views with Google Analytics,
+          we count which clubs fans pick, and we store feedback only if you send it. We don&apos;t
+          sell data and we don&apos;t run betting ads.
         </p>
       </LegalSection>
 
@@ -63,18 +68,32 @@ export default function PrivacyPage() {
       <LegalSection heading="Accounts and My Club">
         <p>
           Accounts are optional. If you sign in, we store your email address, the club you follow,
-          whether you want matchday emails, and when you last signed in. Sign-in uses a one-time code
-          we email to you; we keep only a scrambled form of each code, and it expires after 10
-          minutes. Your session is kept in a secure cookie.
+          whether you want matchday emails, when you last signed in, and the country your connection
+          came from at that moment (the country only, never your IP address). Sign-in uses a
+          one-time code we email to you; we keep only a scrambled form of each code, and it expires
+          after 10 minutes. Your session is kept in a secure cookie.
         </p>
         <p>
-          Matchday emails go only to signed-in fans who leave them switched on. Every email has a
-          one-click unsubscribe link, and you can turn them off on the My Club page. We never sell or
-          share your email address. Emails are sent through our email provider, Resend.
+          Matchday emails go only to signed-in fans who leave them switched on: one before your
+          club&apos;s match, with the line-ups when they are out, and one with the result. Every
+          email has a one-click unsubscribe link, and you can turn them off on the My Club page. We
+          never sell or share your email address. Emails are sent through our email provider,
+          Resend.
         </p>
         <p>
-          The club you pick is also kept in a small cookie on your device, so the site can show it
-          without you signing in.
+          The club you pick is kept in a small cookie on your device, so the site can show it
+          without you signing in. Each time a club is picked or changed we also record the club, the
+          country the request came from, a random id stored in a cookie on your device, and your
+          account if you are signed in. We use this to count how many fans follow each club. The
+          random id is not linked to your name, email or analytics unless you sign in.
+        </p>
+      </LegalSection>
+
+      <LegalSection heading="Protection against abuse">
+        <p>
+          To stop automated abuse of sign-in and other forms, we count requests per connection. The
+          count is stored against a scrambled form of your IP address, which cannot be turned back
+          into the address, and is deleted after two days.
         </p>
       </LegalSection>
 

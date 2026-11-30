@@ -2,6 +2,8 @@ import "server-only";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
 import { readyDb, withTimeout } from "@/lib/db/neon";
+import { PLAYER_INDEX_MIN_MINUTES } from "./entityCopy";
+import { entitySlug } from "@/lib/utils/slug";
 
 /**
  * Player pages for search. The SEO job saves every squad player's season profile
@@ -21,10 +23,18 @@ export interface SavedPlayer {
   contributions: number;
 }
 
-/** Saved players who have played this season, most goals + assists first (the sitemap). */
-export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer[]> {
+/**
+ * Saved players with enough of a season to be worth a search result (the same
+ * rule the page uses for noindex: playerIndexable), most goals + assists first.
+ */
+export async function savedPlayers(season = playerSeason(), opts: { strict?: boolean } = {}): Promise<SavedPlayer[]> {
   const sql = await readyDb(3_000);
-  if (!sql) return [];
+  // `strict` (the sitemap): "could not read" must not look like "no players",
+  // or a database hiccup publishes a sitemap missing thousands of URLs.
+  if (!sql) {
+    if (opts.strict) throw new Error("saved players: database unavailable");
+    return [];
+  }
   try {
     const rows = (await withTimeout(
       sql`
@@ -35,16 +45,68 @@ export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer
         from provider_cache
         where key like ${`player:%:${season}`}
           and coalesce((body->'stats'->>'appearances')::int, 0) > 0
+          and (coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX_MIN_MINUTES}
+               or coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) >= 1)
         order by ga desc, apps desc
         limit 20000
       ` as unknown as Promise<{ id: number; name: string; apps: number; ga: number }[]>,
       8_000,
-      [],
-    )) as { id: number; name: string; apps: number; ga: number }[];
+      null as unknown as { id: number; name: string; apps: number; ga: number }[],
+    )) as { id: number; name: string; apps: number; ga: number }[] | null;
+    if (!rows) throw new Error("saved players: query timed out");
     return rows
       .filter((r) => r.id && r.name)
       .map((r) => ({ id: r.id, name: r.name, appearances: r.apps, contributions: r.ga }));
-  } catch {
+  } catch (err) {
+    if (opts.strict) throw err;
     return [];
+  }
+}
+
+/**
+ * The page slug of each of these players we hold a saved profile for (this
+ * season or last). Match pages link only these: a robot is served saved
+ * profiles only, so any other player link would be a 404 for it. One query.
+ */
+export async function savedPlayerSlugs(ids: number[], season = playerSeason()): Promise<Record<number, string>> {
+  const unique = [...new Set(ids.filter((id) => Number.isFinite(id) && id > 0))];
+  if (!unique.length) return {};
+  const sql = await readyDb(3_000);
+  if (!sql) return {};
+  try {
+    const keys = unique.flatMap((id) => [`player:${id}:${season}`, `player:${id}:${season - 1}`]);
+    const rows = (await withTimeout(
+      sql`
+        select (body->'player'->>'id')::int as id, body->'player'->>'name' as name
+        from provider_cache where key = any(${keys})
+      ` as unknown as Promise<{ id: number; name: string }[]>,
+      3_000,
+      [],
+    )) as { id: number; name: string }[];
+    const out: Record<number, string> = {};
+    for (const r of rows) if (r.id && r.name) out[r.id] = entitySlug(r.name, r.id);
+    return out;
+  } catch {
+    return {};
+  }
+}
+
+/**
+ * Whether a saved profile exists for this player (this season or last): true,
+ * false, or null when the database could not be asked. A robot's 404 must rest
+ * on a read that succeeded and found nothing, not on a read that failed.
+ */
+export async function savedProfileExists(id: number, season = playerSeason()): Promise<boolean | null> {
+  const sql = await readyDb(3_000);
+  if (!sql) return null;
+  try {
+    const rows = await withTimeout(
+      sql`select 1 from provider_cache where key = any(${[`player:${id}:${season}`, `player:${id}:${season - 1}`]}) limit 1` as unknown as Promise<unknown[]>,
+      3_000,
+      null as unknown as unknown[],
+    );
+    return rows ? rows.length > 0 : null;
+  } catch {
+    return null;
   }
 }

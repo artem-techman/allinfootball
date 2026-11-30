@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sizedImage } from "@/lib/utils/heroImage";
 import { timeAgo } from "@/lib/utils/date";
 
 export interface TopNewsItem {
@@ -34,7 +35,7 @@ export function TopNewsRail({ items }: { items: TopNewsItem[] }) {
           className="relative flex min-h-[140px] flex-col justify-end p-3"
           style={{
             background: lead.image
-              ? `center/cover no-repeat url(${lead.image})`
+              ? `center/cover no-repeat url(${sizedImage(lead.image, 320)})`
               : "linear-gradient(135deg, var(--surface-dark), var(--surface-dark-2))",
           }}
         >

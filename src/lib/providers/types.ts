@@ -223,6 +223,8 @@ export interface Venue {
 
 export interface TeamProfile {
   team: Team;
+  /** Built from the fixture lists because the profile could not be loaded: never save it. */
+  partial?: true;
   country?: string;
   founded?: number;
   venue?: Venue;

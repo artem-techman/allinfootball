@@ -5,6 +5,7 @@ import { JsonLd, sportsTeam, breadcrumb, competitionTableCrumb } from "@/compone
 import { provider } from "@/lib/providers";
 import { currentSeasonYear } from "@/lib/season";
 import { loadTeam, teamPath, type TeamTab } from "@/lib/seo/team";
+import { teamSummary } from "@/lib/seo/entityCopy";
 import type { Player, Standing } from "@/lib/providers/types";
 
 const CRUMB: Record<TeamTab, string> = { overview: "", fixtures: "Fixtures", results: "Results", squad: "Squad", table: "Table" };
@@ -27,6 +28,20 @@ export async function TeamPage({ slug, tab }: { slug: string; tab: TeamTab }) {
       : Promise.resolve([] as Standing[]),
   ]);
 
+  // What the description promises, as text on the page: position, form, last
+  // result and next match (audit 2026-11-28, SEO-10, AEO-02).
+  const summary =
+    tab === "overview"
+      ? teamSummary({
+          teamId: id,
+          name: profile.team.name,
+          competitionName: comp?.name,
+          standing: standings.find((row) => row.teamId === id),
+          next: [...upcoming].sort((a, b) => a.kickoffUtc.localeCompare(b.kickoffUtc))[0],
+          last: [...recent].sort((a, b) => b.kickoffUtc.localeCompare(a.kickoffUtc)).find((m) => m.status === "finished"),
+        })
+      : "";
+
   return (
     <AppShell wide>
       <JsonLd data={sportsTeam(profile, canonical)} />
@@ -38,7 +53,7 @@ export async function TeamPage({ slug, tab }: { slug: string; tab: TeamTab }) {
           ...(tab === "overview" ? [] : [{ name: `${profile.team.name} ${CRUMB[tab].toLowerCase()}`, path: teamPath(canonical, tab) }]),
         ])}
       />
-      <TeamProfileView profile={profile} slug={canonical} tab={tab} recent={recent} upcoming={upcoming} squad={squad} standings={standings} />
+      <TeamProfileView profile={profile} slug={canonical} tab={tab} recent={recent} upcoming={upcoming} squad={squad} standings={standings} summary={summary} />
     </AppShell>
   );
 }

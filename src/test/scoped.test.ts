@@ -6,11 +6,13 @@ import type { FootballProvider, Match } from "@/lib/providers/types";
 const bundleCalls: number[][] = [];
 const bundleTtls: number[] = [];
 const finishedIds = new Set<number>();
+const batch = { failing: false };
 vi.mock("@/lib/providers/apiFootball", async (orig) => {
   const real = await orig<typeof import("@/lib/providers/apiFootball")>();
   return {
     ...real,
     getFixtureBundles: vi.fn(async (ids: number[], ttl = 45) => {
+      if (batch.failing) throw new Error("provider down");
       bundleCalls.push(ids);
       bundleTtls.push(ttl);
       return new Map(
@@ -46,8 +48,9 @@ function fx(id: number, status: Match["status"], offsetMs: number, home = 100 + 
 function fakeInner(fixtures: Match[]) {
   const calls: string[] = [];
   const handler: ProxyHandler<object> = {
-    get(_t, prop: string) {
+    get(t, prop: string) {
       if (prop === "name") return "fake";
+      if (prop in t) return (t as Record<string, unknown>)[prop]; // a test's own override
       return async (...args: unknown[]) => {
         calls.push(`${prop}(${args.join(",")})`);
         if (prop === "getFixturesByLeague") return args[0] === 39 && args[1] === 2026 ? fixtures : [];
@@ -67,6 +70,7 @@ describe("scope guard", () => {
     bundleCalls.length = 0;
     bundleTtls.length = 0;
     finishedIds.clear();
+    batch.failing = false;
   });
 
   it("out-of-scope fixture, team, league and season cost zero upstream calls", async () => {
@@ -79,6 +83,29 @@ describe("scope guard", () => {
     expect(await p.getHeadToHead(1, 2)).toEqual([]);
     expect(await p.getEvents(1_400_000)).toEqual([]);
     expect(upstream()).toEqual([]);
+  });
+
+  it("says 'unknown', not 'does not exist', when a fixture list failed to load (SEO-01)", async () => {
+    const { inner } = fakeInner([fx(1, "finished", -48 * HOUR)]);
+    // One list fails; the others load.
+    inner.getFixturesByLeague = async (league: number, season: number) => {
+      if (league === 140) throw new Error("provider timeout");
+      return league === 39 && season === 2026 ? [fx(1, "finished", -48 * HOUR)] : [];
+    };
+    const p = guardProvider(inner);
+    await expect(p.getMatch(999_999)).rejects.toThrow(/incomplete/);
+    await expect(p.getTeam(999_999)).rejects.toThrow(/incomplete/);
+    expect((await p.getMatch(1))?.id).toBe(1); // a listed match is still served
+  });
+
+  it("serves a listed team from the fixture lists when its profile cannot be loaded", async () => {
+    const { inner } = fakeInner([fx(1, "finished", -48 * HOUR)]);
+    inner.getTeam = async () => {
+      throw new Error("provider timeout");
+    };
+    const p = guardProvider(inner);
+    expect((await p.getTeam(101))?.team.name).toBe("Home 101");
+    expect(await p.getTeam(999_999)).toBeUndefined(); // every list loaded: a real 404
   });
 
   it("serves an in-scope finished match from the season list with no extra call", async () => {
@@ -121,6 +148,38 @@ describe("scope guard", () => {
     await p.getMatch(6);
     expect(bundleCalls.length).toBe(before); // … it isn't fetched again
     expect((await p.getMatch(6))?.status).toBe("finished");
+  });
+
+  it("keeps refreshing a match still in play past the 200-minute window (BUG-06)", async () => {
+    const { inner } = fakeInner([fx(7, "live", -230 * 60_000)]);
+    const p = guardProvider(inner);
+    const live = await p.getLiveFixtures();
+    expect(live.map((m) => m.id)).toEqual([7]);
+    expect(bundleCalls.flat()).toContain(7);
+  });
+
+  it("drops a match from the refresh set six hours after kickoff whatever the list says", async () => {
+    const { inner } = fakeInner([fx(8, "live", -7 * HOUR)]);
+    const p = guardProvider(inner);
+    expect(await p.getLiveFixtures()).toEqual([]);
+    expect(bundleCalls.length).toBe(0);
+  });
+
+  it("serves the last known reading, flagged, while the in-play batch is failing", async () => {
+    const scoped = await import("@/lib/providers/scoped");
+    const { inner } = fakeInner([fx(9, "scheduled", -30 * 60_000)]); // the list still says "scheduled"
+    const p = guardProvider(inner);
+    expect((await p.getMatch(9))?.minute).toBe(67); // a good batch: live at 67'
+    expect(scoped.liveBatchFailing).toBe(false);
+    batch.failing = true;
+    const during = await p.getMatch(9);
+    expect(during?.status).toBe("live"); // not the list's stale "scheduled"
+    expect(during?.minute).toBe(67);
+    expect(scoped.liveBatchFailing).toBe(true);
+    await expect(p.getLiveFixtures()).rejects.toThrow(/unavailable/); // /api/live then serves its snapshot as delayed
+    batch.failing = false;
+    await p.getMatch(9);
+    expect(scoped.liveBatchFailing).toBe(false);
   });
 
   it("doesn't poll the live feed when nothing of ours is in its window", async () => {

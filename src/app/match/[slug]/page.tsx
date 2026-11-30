@@ -4,15 +4,17 @@ import { AppShell } from "@/components/shell/AppShell";
 import { MatchCenter, type MatchBundle } from "@/components/match/MatchCenter";
 import { MatchStory } from "@/components/match/MatchStory";
 import { TeamNews } from "@/components/match/TeamNews";
-import { readLastGood } from "@/lib/db/lastGood";
+import { lastGoodSavedAt, readLastGood, saveLastGood } from "@/lib/db/lastGood";
 import { seoMatchDescription, seoMatchTitle } from "@/lib/seo/matchCopy";
 import { JsonLd, sportsEvent, breadcrumb, competitionTableCrumb, liveBlog } from "@/components/seo/JsonLd";
 import { provider } from "@/lib/providers";
 import { highlights } from "@/lib/highlights";
-import { archiveFinishedMatch, readArchivedMatch } from "@/lib/db/matchStore";
+import { ARCHIVE_REPAIR_MS, archiveFinishedMatch, detailsComplete, readArchivedMatch } from "@/lib/db/matchStore";
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { canonicalMatchSlug } from "@/lib/seo/matchShare";
+import { loadOrUnavailable } from "@/lib/seo/unavailable";
+import { savedPlayerSlugs } from "@/lib/seo/players";
 import type { Injury, Lineup, Match, MatchEvent, MatchStats, Odds, Standing } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +28,9 @@ export const dynamic = "force-dynamic";
 async function loadMatch(id: number): Promise<Match | undefined> {
   const archived = await readArchivedMatch(id);
   if (archived) return archived.match;
-  return provider.getMatch(id).catch(() => undefined);
+  // undefined: the fixture lists do not know this id (a real 404). A throw:
+  // they could not be read, which must not be answered as "not found".
+  return loadOrUnavailable("This match", () => provider.getMatch(id));
 }
 
 export async function generateMetadata({
@@ -63,7 +67,7 @@ export default async function MatchPage({
   if (!id) notFound();
 
   const archived = await readArchivedMatch(id);
-  const match = archived?.match ?? (await provider.getMatch(id).catch(() => undefined));
+  const match = archived?.match ?? (await loadOrUnavailable("This match", () => provider.getMatch(id)));
   if (!match) notFound();
   // Redirect decorative/stale slugs to the canonical one. Guard on both team
   // names so a partial fixture never builds a malformed slug (redirect loop).
@@ -88,7 +92,26 @@ export default async function MatchPage({
       ]);
       return { events, lineups, stats, h2h };
     })());
-  const { events, lineups, stats } = details;
+  const { events } = details;
+  let { lineups, stats } = details;
+  // A saved bundle missing lineups or stats (their call failed when the match
+  // was saved) is completed from the provider while the match is recent; the
+  // fuller version then replaces the saved one. Robots never trigger the calls.
+  const repairable =
+    finished && archived?.details != null && !detailsComplete(details) && Date.now() - Date.parse(match.kickoffUtc) < ARCHIVE_REPAIR_MS;
+  // …and at most once a day per match: a match the provider has no lineups or
+  // stats for would otherwise be asked for again on every view for two weeks.
+  const repairKey = `archiverepair:${id}`;
+  const tryRepair = repairable && Date.now() - ((await lastGoodSavedAt([repairKey])).get(repairKey) ?? 0) > 24 * 3600_000;
+  if (tryRepair) {
+    await saveLastGood(repairKey, 1).catch(() => {});
+    const [freshLineups, freshStats] = await Promise.all([
+      lineups.length >= 2 ? lineups : provider.getLineups(id).catch(() => [] as Lineup[]),
+      stats.length >= 2 ? stats : provider.getStatistics(id).catch(() => [] as MatchStats[]),
+    ]);
+    if (freshLineups.length > lineups.length) lineups = freshLineups;
+    if (freshStats.length > stats.length) stats = freshStats;
+  }
   // Matches archived in bulk (for crawlers) carry no head-to-head: fetch it —
   // from the saved copy for robots, live (cached a day) for fans.
   const h2h =
@@ -126,11 +149,19 @@ export default async function MatchPage({
   // First view after the final whistle: persist the immutable bundle so every
   // later view of this match is served from our own DB (best-effort, non-blocking
   // for correctness — a failed write just means the next view archives it).
-  if (finished && !archived?.details) {
+  const repaired = tryRepair && (lineups !== details.lineups || stats !== details.stats);
+  if (finished && (!archived?.details || repaired)) {
     await archiveFinishedMatch(match, { events, lineups, stats, h2h }).catch(() => {});
   }
 
-  const bundle: MatchBundle = { match, events, lineups, stats, h2h, standings, odds, highlight };
+  // Which of this match's players have a page (a saved profile): only those are
+  // linked from the scorers and the lineups (audit 2026-11-28, SEO-06).
+  const playerSlugs = await savedPlayerSlugs([
+    ...lineups.flatMap((l) => [...l.starters, ...l.bench].map((p) => p.playerId)),
+    ...events.flatMap((e) => (e.playerId ? [e.playerId] : [])),
+  ]).catch(() => ({}));
+
+  const bundle: MatchBundle = { match, events, lineups, stats, h2h, standings, odds, highlight, playerSlugs };
 
   return (
     <AppShell>

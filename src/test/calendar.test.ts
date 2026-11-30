@@ -79,3 +79,52 @@ describe("calendarPollDelay (when the match list refreshes)", async () => {
     expect(calendarPollDelay([], now)).toBeNull();
   });
 });
+
+describe("calendarPollDelay with a suspended match (BUG-04)", async () => {
+  const { calendarPollDelay } = await import("@/components/calendar/pollDelay");
+  const now = Date.parse("2026-11-28T15:00:30Z");
+  const m = (iso: string, status: "suspended" | "finished") => ({ kickoffUtc: iso, status });
+  it("re-reads a match suspended today on the next minute mark", () => {
+    expect(calendarPollDelay([m("2026-11-28T14:00:00Z", "suspended")], now)).toBe(30_000);
+  });
+  it("stops once a same-day restart is no longer plausible", () => {
+    expect(calendarPollDelay([m("2026-11-28T09:00:00Z", "suspended")], now)).toBeNull();
+  });
+});
+
+describe("archive completeness (BUG-08)", async () => {
+  const { detailsComplete } = await import("@/lib/db/matchStore");
+  it("needs both lineups and both teams' stats", () => {
+    const l = [{}, {}] as never[];
+    expect(detailsComplete({ lineups: l, stats: l })).toBe(true);
+    expect(detailsComplete({ lineups: [], stats: l })).toBe(false);
+    expect(detailsComplete({ lineups: l, stats: [{}] as never[] })).toBe(false);
+  });
+});
+
+describe("seasonIsOver (PERF-07)", async () => {
+  const { seasonIsOver } = await import("@/lib/season");
+  const { getCompetitionBySlug } = await import("@/lib/constants/competitions");
+  const at = (iso: string) => new Date(iso);
+  const pl = getCompetitionBySlug("premier-league")!;
+  const wc = getCompetitionBySlug("world-cup")!;
+  const mls = getCompetitionBySlug("mls")!;
+
+  it("treats the finished World Cup as over, but not during the tournament", () => {
+    expect(seasonIsOver(wc, 2026, at("2026-07-10T00:00:00Z"))).toBe(false);
+    expect(seasonIsOver(wc, 2026, at("2026-11-30T00:00:00Z"))).toBe(true);
+  });
+
+  it("treats a European season as live until July, and over from then until it rolls", () => {
+    expect(seasonIsOver(pl, 2026, at("2026-11-30T00:00:00Z"))).toBe(false);
+    expect(seasonIsOver(pl, 2026, at("2027-05-20T00:00:00Z"))).toBe(false);
+    expect(seasonIsOver(pl, 2026, at("2027-07-10T00:00:00Z"))).toBe(true);
+    expect(seasonIsOver(pl, 2025, at("2026-11-30T00:00:00Z"))).toBe(true);
+  });
+
+  it("treats MLS as live through the play-offs and over from late December", () => {
+    expect(seasonIsOver(mls, 2026, at("2026-12-05T00:00:00Z"))).toBe(false);
+    expect(seasonIsOver(mls, 2026, at("2026-12-21T00:00:00Z"))).toBe(true);
+    expect(seasonIsOver(mls, 2026, at("2027-01-15T00:00:00Z"))).toBe(true);
+  });
+});

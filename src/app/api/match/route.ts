@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { provider } from "@/lib/providers";
+import { liveBatchFailing } from "@/lib/providers/scoped";
 
 /**
  * GET /api/match?id=<fixtureId> — the live-changing match bundle (match, events,
@@ -24,6 +25,11 @@ export async function GET(request: Request) {
       provider.getStatistics(id).catch(() => []),
     ]);
     if (!match) return NextResponse.json({ error: "not found" }, { status: 404 });
+    // The in-play batch is failing: this is the last known reading, so say so
+    // (the page shows its "data may be delayed" notice) and do not cache it.
+    if (liveBatchFailing && (match.status === "live" || match.status === "ht" || match.status === "suspended")) {
+      return NextResponse.json({ match, events, lineups, stats, delayed: true }, { headers: { "Cache-Control": "no-store" } });
+    }
     // Short CDN share: every viewer of a live match polls this same URL. Viewers
     // never step backwards on an older copy (MatchCenter merges monotonically).
     return NextResponse.json(

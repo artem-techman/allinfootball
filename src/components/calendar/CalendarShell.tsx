@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/shell/AppShell";
+import { LocalDayHint } from "./LocalDayHint";
 import { LiveNowRail } from "@/components/rail/LiveNowRail";
 import { TopTableRail } from "@/components/rail/TopTableRail";
 import { MatchCalendar } from "./MatchCalendar";
@@ -17,7 +18,7 @@ const TOP_TABLE_SLUG = "premier-league";
  * off to the client MatchCalendar for filters + live refresh. Degrades to an
  * empty list on provider failure (CLAUDE.md section 10).
  */
-export async function CalendarShell({ dateKey }: { dateKey: string }) {
+export async function CalendarShell({ dateKey, relative }: { dateKey: string; relative?: "today" | "tomorrow" | "yesterday" }) {
   // Any date is safe to serve now: fixtures come from our competitions' cached
   // season lists (scope guard), so a crawler walking the calendar costs nothing.
   // (The old ±10-day cap made 17 Oct show "No matches" with 28 games scheduled.)
@@ -48,8 +49,18 @@ export async function CalendarShell({ dateKey }: { dateKey: string }) {
       }
     >
       <header className="mb-6">
-        <h1 className="text-greeting text-text-primary">Matches</h1>
+        {/* The heading names the day: every date used to be headed "Matches". */}
+        <h1 className="text-greeting text-text-primary">
+          {relative === "today"
+            ? "Football matches today"
+            : relative === "tomorrow"
+              ? "Football matches tomorrow"
+              : relative === "yesterday"
+                ? "Football results yesterday"
+                : `Football matches on ${formatLongDate(dateKey).replace(/^\w+, /, "")}`}
+        </h1>
         <p className="mt-1 text-meta text-text-secondary">{formatLongDate(dateKey)}</p>
+        {relative === "today" && <LocalDayHint ukDateKey={dateKey} />}
       </header>
 
       <MatchCalendar dateKey={dateKey} initialMatches={initialMatches} />

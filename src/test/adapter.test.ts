@@ -82,6 +82,11 @@ describe("mapFixture", () => {
 
   it("never sets a minute for scheduled or postponed", () => {
     expect(mapFixture(fx[2]).minute).toBeUndefined(); // NS
+    // A suspended match keeps the minute it stopped at, so its reading is level
+    // with the live one it replaces instead of behind it (BUG-04).
+    const stopped = mapFixture({ ...fx[1], fixture: { ...fx[1].fixture, status: { ...fx[1].fixture.status, short: "SUSP" } } });
+    expect(stopped.status).toBe("suspended");
+    expect(stopped.minute).toBe(mapFixture(fx[1]).minute);
     const pst = mapFixture(fx[3]);
     expect(pst.status).toBe("postponed");
     expect(pst.minute).toBeUndefined();
@@ -175,6 +180,7 @@ describe("mapEvent", () => {
   it("decodes HTML entities in names", () => {
     expect(decodeName("O&apos;runov")).toBe("O'runov");
     expect(decodeName("A &amp; B")).toBe("A & B");
+    expect(decodeName("O&amp;apos;Shea")).toBe("O'Shea"); // doubly escaped (BUG-15)
     expect(decodeName(undefined)).toBeUndefined();
   });
 });
@@ -454,6 +460,23 @@ describe("crawler detection (robots never cause provider requests)", () => {
       "Mozilla/5.0 (iPhone; CPU iPhone OS 18_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148",
       "vercel-cron/1.0",
     ]) expect(CRAWLER_UA.test(ua)).toBe(false);
+  });
+
+  it("serves assistants that fetch for a person like a browser (AEO-03)", async () => {
+    const { isCrawlerUa } = await import("@/lib/providers/apiFootball");
+    for (const ua of [
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+    ]) expect(isCrawlerUa(ua)).toBe(false);
+    // Their crawling and training robots still get saved data only.
+    for (const ua of [
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot",
+      "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+      "Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]) expect(isCrawlerUa(ua)).toBe(true);
   });
 });
 

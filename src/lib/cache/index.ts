@@ -111,12 +111,26 @@ const inflight = new Map<string, Promise<unknown>>();
 /** Keys with at least this TTL may be refreshed in the background (see swr). */
 const BACKGROUND_REFRESH_MIN_TTL_MS = 120_000;
 
+/**
+ * How long live data (live scores, the in-play batch) may still be served after
+ * a failed refresh, for callers that ask for the limit (`maxStaleMs`). Without
+ * one a failing provider froze "67' live" on screen with no "data may be
+ * delayed" notice until the match left its window, because the callers that
+ * raise that notice only do so when the fetch throws (audit 2026-11-28,
+ * BUG-02). The limit is opt-in per call, not inferred from the TTL: slow data
+ * is sometimes stored under a short retry TTL (a saved-copy fixture list, a
+ * partial index) and must still be served at any age. Old is better than blank.
+ */
+export const LIVE_STALE_MAX_MS = 180_000;
+
 export async function swr<T>(
   key: string,
   /** Seconds, or a function of the fetched value (e.g. a finished match keeps
    *  for hours, a live one for 30s). */
   ttlSeconds: number | ((value: T) => number),
   fetcher: () => Promise<T>,
+  /** `maxStaleMs`: the oldest expired value a FAILED refresh may still return. */
+  opts: { maxStaleMs?: number } = {},
 ): Promise<T> {
   const fresh = cache.get<T>(key);
   if (fresh !== undefined) return fresh;
@@ -129,8 +143,10 @@ export async function swr<T>(
         cache.set(key, value, typeof ttlSeconds === "function" ? ttlSeconds(value) : ttlSeconds);
         return value;
       } catch (err) {
+        // Serve last-good during a provider failure, within the age limit above.
         const stale = cache.getStale<T>(key);
-        if (stale) return stale.value; // serve last-good during provider failure
+        const tooOld = stale != null && opts.maxStaleMs != null && stale.staleForMs > opts.maxStaleMs;
+        if (stale && !tooOld) return stale.value;
         throw err;
       } finally {
         inflight.delete(key);

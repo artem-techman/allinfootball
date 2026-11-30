@@ -6,6 +6,7 @@ import { toDateKey } from "@/lib/utils/date";
 import { getFixtureBundles, isCrawlerRequest, mergeLiveSources, type FixtureBundle } from "./apiFootball";
 import { readLastGood } from "@/lib/db/lastGood";
 import { readArchivedMatch, type ArchivedDetails } from "@/lib/db/matchStore";
+import { hit } from "@/lib/ratelimit";
 import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions } from "./types";
 
 /**
@@ -34,6 +35,15 @@ import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions 
 
 const WINDOW_BEFORE_MS = 90 * 60_000; // lineups land ~1h before kickoff
 const WINDOW_AFTER_MS = 200 * 60_000; // full time + extra time + penalties + delays
+/**
+ * A match the lists still show in play stays in the refresh set this long after
+ * kickoff. The fixed window alone froze anything still running at 200 minutes
+ * (a long delay, then extra time and penalties) on its last reading, served
+ * from a 30-minute list (audit 2026-11-28, BUG-06).
+ */
+const WINDOW_OVERRUN_MS = 6 * 60 * 60_000;
+/** A match we saw end is trusted as final for this long, then read once more. */
+const SETTLED_FOR_MS = 3 * 60 * 60_000;
 const ODDS_HORIZON_MS = 72 * 60 * 60_000;
 
 const isLive = (m: Match) => m.status === "live" || m.status === "ht";
@@ -62,6 +72,13 @@ interface ScopeIndex {
 
 /** The last failed live batch on this instance (private health check). */
 export let lastLiveBatchError: string | null = null;
+
+/**
+ * True while this instance's last in-play batch failed: matches in play are
+ * then served from their last known reading, and /api/match flags the answer
+ * as delayed so the page shows its notice.
+ */
+export let liveBatchFailing = false;
 
 /** The last index-build failure on this instance (home-page diagnostics). */
 export let lastIndexError: string | null = null;
@@ -126,6 +143,11 @@ function windowFixtures(index: ScopeIndex, now = Date.now()): Match[] {
     else hi = mid;
   }
   const out: Match[] = [];
+  // Past the window but still in play (or suspended) by the list's own account.
+  for (let i = lo - 1; i >= 0 && list[i].ko >= now - WINDOW_OVERRUN_MS; i -= 1) {
+    const m = list[i].m;
+    if (isLive(m) || m.status === "suspended") out.push(m);
+  }
   for (let i = lo; i < list.length && list[i].ko - WINDOW_BEFORE_MS <= now; i += 1) {
     const m = list[i].m;
     if (m.status !== "postponed" && m.status !== "cancelled") out.push(m);
@@ -134,6 +156,10 @@ function windowFixtures(index: ScopeIndex, now = Date.now()): Match[] {
 }
 
 /** Simple per-instance token bucket for lookups we can't allow-list (players). */
+/** Site-wide ceilings on player profiles fetched from the provider. */
+export const PLAYER_CALLS_PER_HOUR = 150;
+export const PLAYER_CALLS_PER_DAY = 1_200;
+
 export function tokenBucket(perHour: number) {
   let tokens = perHour;
   let last = Date.now();
@@ -191,7 +217,18 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
    * its record can't change, so it drops out of the refresh set entirely.
    */
   const settled = new Map<number, FixtureBundle>();
-  const SETTLED_STATUSES = new Set<Match["status"]>(["finished", "postponed", "cancelled", "abandoned"]);
+  const settledAt = new Map<number, number>();
+  /**
+   * The last reading of each match in play, kept while its batch is failing:
+   * the alternative on a failed batch was the season-list record, which can be
+   * half an hour old ("scheduled", 0-0) and came with no delay notice.
+   */
+  const lastKnown = new Map<number, { bundle: FixtureBundle; at: number }>();
+  const LAST_KNOWN_FOR_MS = 15 * 60_000; // the same limit /api/live puts on its snapshot
+  // "postponed" is not final: a postponed match is often replayed or restarted
+  // the same day, and treating it as settled kept showing "Postponed" for the
+  // life of the instance (audit 2026-11-28, BUG-05).
+  const SETTLED_STATUSES = new Set<Match["status"]>(["finished", "cancelled", "abandoned"]);
 
   /**
    * Fresh bundles for the live window, refreshed by need rather than all at
@@ -205,6 +242,12 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
    */
   async function windowState(idx: ScopeIndex): Promise<{ bundles: Map<number, FixtureBundle>; inPlay: number; inPlayMissing: boolean }> {
     const now = Date.now();
+    for (const [id, at] of settledAt) {
+      if (now - at > SETTLED_FOR_MS) {
+        settled.delete(id);
+        settledAt.delete(id);
+      }
+    }
     const open = windowFixtures(idx, now).filter((m) => !settled.has(m.id) && !SETTLED_STATUSES.has(m.status));
     const inPlayIds = open.filter((m) => Date.parse(m.kickoffUtc) <= now + 5 * 60_000).map((m) => m.id);
     const upcomingIds = open.filter((m) => Date.parse(m.kickoffUtc) > now + 5 * 60_000).map((m) => m.id);
@@ -217,9 +260,24 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
         : new Map<number, FixtureBundle>(),
       upcomingIds.length ? getFixtureBundles(upcomingIds, TTL.preMatchDetail).catch(() => null) : new Map<number, FixtureBundle>(),
     ]);
-    for (const [id, b] of live ?? []) if (SETTLED_STATUSES.has(b.match.status)) settled.set(id, b);
-    if (settled.size > 1_000) settled.clear(); // bounded memory; lists cover old matches
-    const bundles = new Map<number, FixtureBundle>([...settled, ...(upcoming ?? []), ...(live ?? [])]);
+    for (const [id, b] of live ?? []) {
+      lastKnown.set(id, { bundle: b, at: now });
+      if (!SETTLED_STATUSES.has(b.match.status)) continue;
+      settled.set(id, b);
+      settledAt.set(id, now);
+    }
+    liveBatchFailing = inPlayIds.length > 0 && live == null;
+    // The batch failed: fall back to what we last saw of each match in play.
+    const remembered = new Map<number, FixtureBundle>();
+    for (const [id, known] of lastKnown) {
+      if (now - known.at > LAST_KNOWN_FOR_MS) lastKnown.delete(id);
+      else if (live == null && inPlayIds.includes(id)) remembered.set(id, known.bundle);
+    }
+    if (settled.size > 1_000) {
+      settled.clear(); // bounded memory; lists cover old matches
+      settledAt.clear();
+    }
+    const bundles = new Map<number, FixtureBundle>([...settled, ...(upcoming ?? []), ...remembered, ...(live ?? [])]);
     return { bundles, inPlay: inPlayIds.length, inPlayMissing: inPlayIds.length > 0 && live == null };
   }
 
@@ -235,6 +293,18 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
   }
 
   const playerBucket = tokenBucket(240);
+
+  /**
+   * Whether one more player profile may be fetched upstream. The per-instance
+   * bucket alone allowed 240 an hour on EVERY instance; the shared counters cap
+   * the whole site (audit 2026-11-28, SEC-03). Without a database the
+   * per-instance bucket is the only limit, as before.
+   */
+  async function playerCallAllowed(): Promise<boolean> {
+    if (!playerBucket()) return false;
+    const [hour, day] = await Promise.all([hit("player-calls:hour", 3_600), hit("player-calls:day", 86_400)]);
+    return (hour == null || hour <= PLAYER_CALLS_PER_HOUR) && (day == null || day <= PLAYER_CALLS_PER_DAY);
+  }
 
   const guarded: FootballProvider = {
     name: `${inner.name}+scope`,
@@ -268,7 +338,12 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
     async getMatch(id) {
       const idx = await index();
       const listed = idx.fixtures.get(id);
-      if (!listed) return undefined; // out of scope: 0 calls, page 404s
+      if (!listed) {
+        // With every list loaded, an unlisted id does not exist (0 calls, the
+        // page 404s). With a list missing we cannot know: say so by throwing.
+        if (idx.failed.length) throw new Error(`fixture lists incomplete (${idx.failed.length} failed)`);
+        return undefined;
+      }
       const inWindow = windowFixtures(idx).some((m) => m.id === id);
       if (inWindow) {
         const fresh = (await windowBundles(idx)).get(id)?.match;
@@ -362,7 +437,15 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
 
     async getTeam(teamId) {
       const idx = await index();
-      return idx.teams.has(teamId) ? inner.getTeam(teamId) : undefined;
+      const entry = idx.teams.get(teamId);
+      if (!entry) {
+        if (idx.failed.length) throw new Error(`fixture lists incomplete (${idx.failed.length} failed)`);
+        return undefined;
+      }
+      // A team in the fixture lists exists. If its profile cannot be loaded the
+      // page still has the name and crest from the lists: serve that, not a 404.
+      const profile = await inner.getTeam(teamId).catch(() => undefined);
+      return profile ?? { team: entry.team, partial: true };
     },
 
     async getSquad(teamId) {
@@ -385,8 +468,11 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       // Robots never reach the provider (apiGet refuses them), so they don't
       // spend the rate limit either; when it's spent, fans get the saved copy.
       const cached = cache.getStale(`player:${playerId}:${season}`) != null;
-      if (!cached && !(await isCrawlerRequest()) && !playerBucket()) {
-        return readLastGood<PlayerProfile>(`player:${playerId}:${season}`);
+      if (!cached && !(await isCrawlerRequest()) && !(await playerCallAllowed())) {
+        const saved = await readLastGood<PlayerProfile>(`player:${playerId}:${season}`);
+        // No saved copy and no budget to ask: unknown, not "no such player".
+        if (!saved) throw new Error("player profile rate limit reached and no saved copy");
+        return saved;
       }
       return inner.getPlayer(playerId, season);
     },

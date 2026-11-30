@@ -102,3 +102,30 @@ describe("swr background refresh", () => {
     }
   });
 });
+
+describe("swr stale-on-error age limit (BUG-02)", () => {
+  const failing = async () => {
+    throw new Error("provider down");
+  };
+
+  it("serves a frozen live value for three minutes after a failed refresh, then throws", async () => {
+    vi.useFakeTimers();
+    const live = { maxStaleMs: 180_000 };
+    await swr("live-x", 30, async () => "67'", live);
+    vi.advanceTimersByTime(30_000 + 170_000); // stale for 2 min 50 s
+    expect(await swr("live-x", 30, failing, live)).toBe("67'");
+    vi.advanceTimersByTime(20_000); // stale for 3 min 10 s
+    await expect(swr("live-x", 30, failing, live)).rejects.toThrow("provider down");
+    vi.useRealTimers();
+  });
+
+  it("serves everything else at any age, even when it was stored under a short retry TTL", async () => {
+    vi.useFakeTimers();
+    await swr("table-x", 1800, async () => "table");
+    await swr("saved-list-x", 60, async () => "fixture list"); // a saved copy kept for a minute
+    vi.advanceTimersByTime(24 * 3_600_000);
+    expect(await swr("table-x", 1800, failing)).toBe("table");
+    expect(await swr("saved-list-x", 60, failing)).toBe("fixture list");
+    vi.useRealTimers();
+  });
+});

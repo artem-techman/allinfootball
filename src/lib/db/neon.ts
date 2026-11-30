@@ -1,6 +1,5 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
 import postgres from "postgres";
 
 /**
@@ -11,9 +10,12 @@ import postgres from "postgres";
  * once-a-minute jobs keep the database awake around the clock, so it ran out
  * mid-month (HTTP 402) and took tables, the archive and accounts offline.
  *
- * SUPABASE_DB_URL (the Supabase transaction-pooler URI) wins when set;
- * otherwise DATABASE_URL (Neon) is used. Both expose the same tiny surface:
- * a tagged-template query returning rows, plus .query() for raw DDL.
+ * SUPABASE_DB_URL (the Supabase transaction-pooler URI) is the only database.
+ * The Neon driver and its DATABASE_URL fallback were removed on 2026-11-30
+ * (audit INF-04); the file keeps its name because thirty modules import it.
+ * The client is a tagged-template query returning rows, plus .query() for DDL.
+ * (postgres.js looks up array types on each new connection. Switching that off
+ * with fetch_types: false breaks every \`= any(\${array})\` query: tested.)
  * Server-side only; on Supabase every table has row-level security switched on
  * with no policies, so the public Data API (anon key) can't read or write them.
  * (Two July leftovers broke that rule until 2026-11-28: live_snapshot and
@@ -30,10 +32,57 @@ export interface Sql {
 
 let cached: Sql | null | undefined;
 
+/** Connections each server instance holds to the pooler. */
+const POOL_SIZE = 3;
+/** How long one query may hold a place in the queue before it is given up on. */
+const QUERY_SLOT_MS = 30_000;
+
+/**
+ * Run at most `max` tasks at a time; the rest wait here, in order. Exported for
+ * tests.
+ *
+ * Why the database client needs it: when more queries are in flight than the
+ * pool has connections, postgres.js queues the extra ones itself, and through
+ * Supabase's transaction pooler a queued query without parameters often never
+ * returns. Measured on 2026-11-30 against production (read-only `select 1`,
+ * pool of 3, 12 trials each): 4 at once hung in 6 trials, 6 at once in 11;
+ * with this limiter in front, 6, 12 and 30 at once hung in none of 36. It was
+ * found when the hourly housekeeping (five deletes at once) timed out, and it
+ * is the likeliest cause of the "database briefly unavailable" blips that made
+ * valid pages answer 404 (audit SEO-01): callers gave up after their timeout.
+ */
+export function limitConcurrency(max: number, slotMs = QUERY_SLOT_MS): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return <T,>(task: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const start = () => {
+        active += 1;
+        let held = true;
+        const release = () => {
+          if (!held) return;
+          held = false;
+          clearTimeout(timer);
+          active -= 1;
+          waiting.shift()?.();
+        };
+        // A task that never settles must not hold its slot for ever: three of
+        // those would stop every later query on this instance.
+        const timer = setTimeout(() => {
+          release();
+          reject(new Error(`database query gave no answer in ${slotMs} ms`));
+        }, slotMs);
+        task().then(resolve, reject).finally(release);
+      };
+      if (active < max) start();
+      else waiting.push(start);
+    });
+}
+
 function fromSupabase(url: string): Sql {
   const pg = postgres(url, {
     prepare: false, // required by the transaction pooler
-    max: 3,
+    max: POOL_SIZE,
     idle_timeout: 20,
     max_lifetime: 60 * 10, // recycle connections before the pooler drops them
     connect_timeout: 8,
@@ -52,31 +101,25 @@ function fromSupabase(url: string): Sql {
       throw err;
     }
   };
+  // Never hand the pool more queries than it has connections (see limitConcurrency).
+  const gate = limitConcurrency(POOL_SIZE);
   const fn = ((strings: TemplateStringsArray, ...values: unknown[]) =>
-    retryOnce(() => pg(strings, ...(values as any[])) as unknown as Promise<any[]>)) as unknown as Sql;
-  fn.query = (text, params) => retryOnce(() => pg.unsafe(text, (params ?? []) as any[]) as unknown as Promise<any[]>);
-  return fn;
-}
-
-function fromNeon(url: string): Sql {
-  const n = neon(url);
-  const fn = ((strings: TemplateStringsArray, ...values: unknown[]) => n(strings, ...values)) as unknown as Sql;
-  fn.query = (text, params) => n.query(text, params as any[]) as unknown as Promise<any[]>;
+    gate(() => retryOnce(() => pg(strings, ...(values as any[])) as unknown as Promise<any[]>))) as unknown as Sql;
+  fn.query = (text, params) => gate(() => retryOnce(() => pg.unsafe(text, (params ?? []) as any[]) as unknown as Promise<any[]>));
   return fn;
 }
 
 export function db(): Sql | null {
   if (cached === undefined) {
     const supabase = process.env.SUPABASE_DB_URL;
-    const neonUrl = process.env.DATABASE_URL;
-    cached = supabase ? fromSupabase(supabase) : neonUrl ? fromNeon(neonUrl) : null;
+    cached = supabase ? fromSupabase(supabase) : null;
   }
   return cached;
 }
 
 /** Which database is in use (private health check). */
-export function dbProvider(): "supabase" | "neon" | "none" {
-  return process.env.SUPABASE_DB_URL ? "supabase" : process.env.DATABASE_URL ? "neon" : "none";
+export function dbProvider(): "supabase" | "none" {
+  return process.env.SUPABASE_DB_URL ? "supabase" : "none";
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -179,6 +222,21 @@ const SCHEMA: string[] = [
     sent_at   timestamptz not null default now(),
     primary key (user_id, match_id, kind)
   )`,
+  // Shared rate-limit counters: one row per bucket per time window.
+  `create table if not exists rate_limits (
+    bucket  text        not null,
+    win     timestamptz not null,
+    hits    integer     not null default 0,
+    primary key (bucket, win)
+  )`,
+  // Consecutive failures per background job, so the owner is mailed when one
+  // keeps failing and not for a single slow run.
+  `create table if not exists job_health (
+    job         text        primary key,
+    fails       integer     not null default 0,
+    last_error  text,
+    updated_at  timestamptz not null default now()
+  )`,
   // Telegram channel posts: one row per post key, claimed before sending.
   `create table if not exists telegram_posts (
     key         text        primary key,
@@ -246,7 +304,7 @@ const SCHEMA: string[] = [
   `do $$ declare t text; begin
      for t in select tablename from pg_tables where schemaname = 'public' and tablename = any(array[
        'feedback','live_snapshot','match_archive','users','login_codes','sessions','potm_votes','email_log',
-       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks'])
+       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks','job_health','rate_limits'])
      loop execute format('alter table public.%I enable row level security', t); end loop;
    end $$`,
 ];
@@ -296,7 +354,7 @@ function ensureSchema(sql: Sql): Promise<boolean> {
 
 /**
  * The database client once its tables are guaranteed to exist, or null (no
- * DATABASE_URL, or setup failed / is slow). Callers treat null exactly like "no
+ * SUPABASE_DB_URL, or setup failed / is slow). Callers treat null exactly like "no
  * database" and fall back to the provider, so a DB problem never blocks a page.
  */
 export async function readyDb(timeoutMs = 3_000): Promise<Sql | null> {

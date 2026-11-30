@@ -20,6 +20,8 @@ export async function sendEmail(msg: {
   html: string;
   text: string;
   unsubscribeUrl?: string;
+  /** Resend sends one email per key per 24 hours, whatever the caller does. */
+  idempotencyKey?: string;
 }): Promise<boolean> {
   const key = process.env.RESEND_API_KEY;
   if (!key) {
@@ -28,7 +30,11 @@ export async function sendEmail(msg: {
   }
   const res = await fetch("https://api.resend.com/emails", {
     method: "POST",
-    headers: { Authorization: `Bearer ${key}`, "Content-Type": "application/json" },
+    headers: {
+      Authorization: `Bearer ${key}`,
+      "Content-Type": "application/json",
+      ...(msg.idempotencyKey ? { "Idempotency-Key": msg.idempotencyKey } : {}),
+    },
     body: JSON.stringify({
       from: FROM,
       to: [msg.to],
@@ -41,6 +47,8 @@ export async function sendEmail(msg: {
     }),
     cache: "no-store",
   });
+  // 409: this key was already used with different wording, so it was sent before.
+  if (msg.idempotencyKey && res.status === 409) return false;
   if (!res.ok) console.warn(`[email] send failed ${res.status}`);
   return res.ok;
 }

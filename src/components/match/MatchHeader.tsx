@@ -11,7 +11,16 @@ import { goalEvents, hasShootout } from "@/lib/utils/match";
  * "FT", or kickoff time for scheduled — never a minute for postponed etc.), and
  * scorers with minute under each side.
  */
-export function MatchHeader({ match, events }: { match: Match; events: MatchEvent[] }) {
+export function MatchHeader({
+  match,
+  events,
+  playerSlugs = {},
+}: {
+  match: Match;
+  events: MatchEvent[];
+  /** Player id → page slug, for scorers who have a page. */
+  playerSlugs?: Record<number, string>;
+}) {
   const goals = goalEvents(match, events);
   // A goal benefits the scorer's team, except own goals which benefit the opponent.
   const homeScorers = goals.filter((e) =>
@@ -44,8 +53,8 @@ export function MatchHeader({ match, events }: { match: Match; events: MatchEven
 
       {(homeScorers.length > 0 || awayScorers.length > 0) && (
         <div className="mt-5 grid grid-cols-2 gap-4 border-t border-white/10 pt-4 text-[11px]">
-          <ScorerList events={homeScorers} align="right" />
-          <ScorerList events={awayScorers} align="left" />
+          <ScorerList events={homeScorers} align="right" playerSlugs={playerSlugs} />
+          <ScorerList events={awayScorers} align="left" playerSlugs={playerSlugs} />
         </div>
       )}
 
@@ -53,12 +62,19 @@ export function MatchHeader({ match, events }: { match: Match; events: MatchEven
   );
 }
 
+/** Crest and name, linked to the team's page: the way on from a match page. */
 function TeamCol({ team }: { team?: Match["homeTeam"] }) {
-  return (
-    <div className="flex flex-col items-center gap-2 text-center">
-      <Crest src={team?.crest} name={team?.name ?? "Team"} size={56} />
+  const inner = (
+    <>
+      <Crest src={team?.crest} name={team?.name ?? "Team"} size={56} priority />
       <span className="text-cardtitle font-semibold">{team?.name}</span>
-    </div>
+    </>
+  );
+  if (!team?.slug) return <div className="flex flex-col items-center gap-2 text-center">{inner}</div>;
+  return (
+    <Link href={`/team/${team.slug}`} className="flex flex-col items-center gap-2 text-center hover:text-accent-lime">
+      {inner}
+    </Link>
   );
 }
 
@@ -121,15 +137,26 @@ function statusBadge(match: Match) {
   }
 }
 
-function ScorerList({ events, align }: { events: MatchEvent[]; align: "left" | "right" }) {
+function ScorerList({ events, align, playerSlugs }: { events: MatchEvent[]; align: "left" | "right"; playerSlugs: Record<number, string> }) {
   return (
     <ul className={`space-y-1 ${align === "right" ? "text-right" : "text-left"}`}>
-      {events.map((e) => (
+      {events.map((e) => {
+        const slug = e.playerId ? playerSlugs[e.playerId] : undefined;
+        return (
         <li key={e.id} className="text-text-on-dark-dim">
-          <span className="text-text-on-dark">{e.playerName ?? "—"}</span> {e.minute}&rsquo;
+          {slug ? (
+            <Link href={`/player/${slug}`} prefetch={false} className="text-text-on-dark hover:underline">
+              {e.playerName ?? "—"}
+            </Link>
+          ) : (
+            <span className="text-text-on-dark">{e.playerName ?? "—"}</span>
+          )}{" "}
+          {e.minute}
+          {e.extraMinute ? `+${e.extraMinute}` : ""}&rsquo;
           {e.type === "own_goal" ? " (OG)" : e.type === "penalty" ? " (P)" : ""}
         </li>
-      ))}
+        );
+      })}
     </ul>
   );
 }

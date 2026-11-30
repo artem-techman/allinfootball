@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { crestUrl } from "@/lib/utils/crest";
 import { HomeRecovery } from "@/components/home/HomeRecovery";
 import { saveLastGood } from "@/lib/db/lastGood";
 import { lastIndexError } from "@/lib/providers/scoped";
@@ -132,6 +133,15 @@ export default async function HomePage() {
       <HomeRecovery missing={missing} />
       <GreetingHeader />
 
+      {/* On a phone or tablet, scores come first: the visitor's club and Live Now
+          sit above the news carousel, which used to fill the first screen of a
+          site whose title promises live scores (audit 2026-11-28, UX-01). Hidden
+          on desktop, where both live in the right rail. */}
+      <div className="mb-6 space-y-4 min-[1201px]:hidden">
+        <MyClubCard overview={myClub} />
+        <LiveNowRail nextMatch={nextUpcoming} />
+      </div>
+
       {heroArticles.length > 0 ? (
         <HeroCarousel
           slides={heroArticles.map((a) => ({
@@ -154,13 +164,6 @@ export default async function HomePage() {
           score={PREVIEW_HERO.score}
         />
       ) : null}
-
-      {/* Live Now — surfaced above Upcoming on mobile so live games come first
-          while scrolling; hidden on desktop where it lives in the right rail. */}
-      <div className="mt-7 space-y-4 min-[1201px]:hidden">
-        <MyClubCard overview={myClub} />
-        <LiveNowRail nextMatch={nextUpcoming} />
-      </div>
 
       {/* Upcoming Matches */}
       <section className="mt-7">
@@ -278,7 +281,7 @@ async function loadTopScorers(errors: string[] = []): Promise<ScorerItem[]> {
       href: s.player?.slug ? `/player/${s.player.slug}` : `/competition/${TOP_SCORERS_SLUG}/scorers`,
       team: s.team?.name ?? "",
       teamCrest: s.team?.crest,
-      portraitUrl: `https://media.api-sports.io/football/players/${s.playerId}.png`,
+      portraitUrl: crestUrl(`https://media.api-sports.io/football/players/${s.playerId}.png`, 96),
       goals: s.goals,
       assists: s.assists,
     }));

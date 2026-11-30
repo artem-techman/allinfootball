@@ -29,7 +29,10 @@ export function GreetingHeader() {
   return (
     <header className="mb-6 flex flex-wrap items-center gap-4">
       <div className="hidden min-w-0 min-[821px]:block">
+        {/* The words say what the page is (the date alone told a search engine
+            nothing); the date stays the visible heading. */}
         <h1 className="text-greeting text-text-primary" suppressHydrationWarning>
+          <span className="sr-only">Live football scores, fixtures and news: </span>
           {today}
         </h1>
         <p className="mt-1 text-meta text-text-secondary">

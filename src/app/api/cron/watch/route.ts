@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches } from "@/lib/auth/secret";
 import { dailyUsage, effectiveBudget, lastPlan, lastStatusProblem } from "@/lib/providers/apiFootball";
 import { lastDbError, readyDb } from "@/lib/db/neon";
 import { alertOwner, alertRecipient } from "@/lib/alerts";
@@ -18,7 +19,7 @@ export const maxDuration = 60;
 const EXPECTED_LIMIT = 7_500;
 
 export async function GET(request: Request) {
-  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!bearerMatches(request, process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   if (new URL(request.url).searchParams.get("test") === "1") {

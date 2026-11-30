@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches } from "@/lib/auth/secret";
 import { guardedProvider, storeBackedProvider } from "@/lib/providers";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
@@ -12,7 +13,7 @@ export const dynamic = "force-dynamic";
 const brief = (ms: Match[]) => ms.map((m) => `${m.id}:${m.status}:${m.homeScore ?? "-"}-${m.awayScore ?? "-"}`).sort();
 
 export async function GET(request: Request) {
-  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!bearerMatches(request, process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const pl = getCompetitionBySlug("premier-league")!;

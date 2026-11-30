@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches } from "@/lib/auth/secret";
 import { runIngestPass, type PassReport } from "@/lib/ingest";
 import { redis } from "@/lib/store/redis";
 import { K } from "@/lib/store/keys";
@@ -18,8 +19,7 @@ export const maxDuration = 60;
 const SECOND_PASS_AT_MS = 30_000;
 
 export async function GET(request: Request) {
-  const secret = process.env.CRON_SECRET;
-  if (!secret || request.headers.get("authorization") !== `Bearer ${secret}`) {
+  if (!bearerMatches(request, process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   const r = redis();

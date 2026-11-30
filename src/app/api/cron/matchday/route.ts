@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches } from "@/lib/auth/secret";
 import { provider } from "@/lib/providers";
 import { readyDb } from "@/lib/db/neon";
 import { emailEnabled, sendEmail, SITE_URL } from "@/lib/email";
@@ -21,7 +22,7 @@ export const maxDuration = 60;
 const MIN = 60_000;
 
 export async function GET(request: Request) {
-  if (request.headers.get("authorization") !== `Bearer ${process.env.CRON_SECRET}`) {
+  if (!bearerMatches(request, process.env.CRON_SECRET)) {
     return NextResponse.json({ error: "unauthorized" }, { status: 401 });
   }
   if (!emailEnabled()) return NextResponse.json({ skipped: "email not configured" });

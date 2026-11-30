@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { bearerMatches, secretMatches } from "@/lib/auth/secret";
 import { brownoutLevel, lastStatusProblem } from "@/lib/providers/apiFootball";
 import { readLiveSnapshot } from "@/lib/db/matchStore";
 import { db as rawDb, dbProvider, lastDbError, readyDb } from "@/lib/db/neon";
@@ -55,8 +56,10 @@ export async function GET(request: Request) {
           ? "degraded"
           : "ok";
 
+  // The token is accepted as a Bearer header (preferred: a query string ends up
+  // in logs) or as ?token= for a plain uptime monitor; compared in constant time.
   const token = process.env.HEALTH_TOKEN;
-  const authed = !!token && new URL(request.url).searchParams.get("token") === token;
+  const authed = bearerMatches(request, token) || secretMatches(new URL(request.url).searchParams.get("token"), token);
   const body = {
     status,
     db,

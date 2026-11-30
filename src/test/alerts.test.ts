@@ -66,3 +66,44 @@ describe("rate-limit windows", () => {
     expect(windowStart(t + 5 * 3_600_000, 86_400)).toBe(Date.UTC(2026, 10, 30));
   });
 });
+
+describe("database query limiter", async () => {
+  const { limitConcurrency } = await import("@/lib/db/neon");
+
+  it("never runs more than the limit at once, and runs everything in order", async () => {
+    const gate = limitConcurrency(3);
+    let running = 0;
+    let peak = 0;
+    const started: number[] = [];
+    const task = (i: number) => async () => {
+      started.push(i);
+      running += 1;
+      peak = Math.max(peak, running);
+      await new Promise((r) => setTimeout(r, 5));
+      running -= 1;
+      return i * 2;
+    };
+    const results = await Promise.all(Array.from({ length: 10 }, (_, i) => gate(task(i))));
+    expect(peak).toBe(3);
+    expect(started).toEqual([0, 1, 2, 3, 4, 5, 6, 7, 8, 9]);
+    expect(results).toEqual([0, 2, 4, 6, 8, 10, 12, 14, 16, 18]);
+  });
+
+  it("frees the place of a task that never answers", async () => {
+    const gate = limitConcurrency(1, 20);
+    const stuck = gate(() => new Promise<string>(() => {}));
+    const after = gate(async () => "next");
+    await expect(stuck).rejects.toThrow(/gave no answer/);
+    expect(await after).toBe("next");
+  });
+
+  it("keeps going after a task fails", async () => {
+    const gate = limitConcurrency(1);
+    const failed = gate(async () => {
+      throw new Error("query failed");
+    });
+    const after = gate(async () => "next");
+    await expect(failed).rejects.toThrow("query failed");
+    expect(await after).toBe("next");
+  });
+});

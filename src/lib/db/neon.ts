@@ -32,10 +32,57 @@ export interface Sql {
 
 let cached: Sql | null | undefined;
 
+/** Connections each server instance holds to the pooler. */
+const POOL_SIZE = 3;
+/** How long one query may hold a place in the queue before it is given up on. */
+const QUERY_SLOT_MS = 30_000;
+
+/**
+ * Run at most `max` tasks at a time; the rest wait here, in order. Exported for
+ * tests.
+ *
+ * Why the database client needs it: when more queries are in flight than the
+ * pool has connections, postgres.js queues the extra ones itself, and through
+ * Supabase's transaction pooler a queued query without parameters often never
+ * returns. Measured on 2026-11-30 against production (read-only `select 1`,
+ * pool of 3, 12 trials each): 4 at once hung in 6 trials, 6 at once in 11;
+ * with this limiter in front, 6, 12 and 30 at once hung in none of 36. It was
+ * found when the hourly housekeeping (five deletes at once) timed out, and it
+ * is the likeliest cause of the "database briefly unavailable" blips that made
+ * valid pages answer 404 (audit SEO-01): callers gave up after their timeout.
+ */
+export function limitConcurrency(max: number, slotMs = QUERY_SLOT_MS): <T>(task: () => Promise<T>) => Promise<T> {
+  let active = 0;
+  const waiting: (() => void)[] = [];
+  return <T,>(task: () => Promise<T>) =>
+    new Promise<T>((resolve, reject) => {
+      const start = () => {
+        active += 1;
+        let held = true;
+        const release = () => {
+          if (!held) return;
+          held = false;
+          clearTimeout(timer);
+          active -= 1;
+          waiting.shift()?.();
+        };
+        // A task that never settles must not hold its slot for ever: three of
+        // those would stop every later query on this instance.
+        const timer = setTimeout(() => {
+          release();
+          reject(new Error(`database query gave no answer in ${slotMs} ms`));
+        }, slotMs);
+        task().then(resolve, reject).finally(release);
+      };
+      if (active < max) start();
+      else waiting.push(start);
+    });
+}
+
 function fromSupabase(url: string): Sql {
   const pg = postgres(url, {
     prepare: false, // required by the transaction pooler
-    max: 3,
+    max: POOL_SIZE,
     idle_timeout: 20,
     max_lifetime: 60 * 10, // recycle connections before the pooler drops them
     connect_timeout: 8,
@@ -54,9 +101,11 @@ function fromSupabase(url: string): Sql {
       throw err;
     }
   };
+  // Never hand the pool more queries than it has connections (see limitConcurrency).
+  const gate = limitConcurrency(POOL_SIZE);
   const fn = ((strings: TemplateStringsArray, ...values: unknown[]) =>
-    retryOnce(() => pg(strings, ...(values as any[])) as unknown as Promise<any[]>)) as unknown as Sql;
-  fn.query = (text, params) => retryOnce(() => pg.unsafe(text, (params ?? []) as any[]) as unknown as Promise<any[]>);
+    gate(() => retryOnce(() => pg(strings, ...(values as any[])) as unknown as Promise<any[]>))) as unknown as Sql;
+  fn.query = (text, params) => gate(() => retryOnce(() => pg.unsafe(text, (params ?? []) as any[]) as unknown as Promise<any[]>));
   return fn;
 }
 

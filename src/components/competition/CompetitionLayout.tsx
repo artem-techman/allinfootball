@@ -83,7 +83,7 @@ export async function CompetitionLayout({
       </div>
 
       <header className="mb-5 flex items-center gap-4">
-        <Crest src={LEAGUE_LOGO(comp.leagueId)} name={comp.name} size={52} />
+        <Crest src={LEAGUE_LOGO(comp.leagueId)} name={comp.name} size={52} priority />
         <div>
           <h1 className="text-greeting text-text-primary">{title ?? comp.name}</h1>
           <p className="mt-0.5 text-meta text-text-secondary">

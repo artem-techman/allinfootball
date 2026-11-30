@@ -60,3 +60,17 @@ describe("mergeLive", () => {
     expect(shown.map((x) => x.id)).toEqual([1]);
   });
 });
+
+describe("suspended matches (BUG-04)", () => {
+  const base = { id: 1, slug: "a-b-1", competitionId: 39, seasonYear: 2026, round: "R", kickoffUtc: "2026-11-30T15:00:00Z", homeTeamId: 1, awayTeamId: 2 } as const;
+  it("lets play resume: a later live reading is ahead of the suspended one", () => {
+    const suspended = { ...base, status: "suspended" as const, minute: 52, homeScore: 1, awayScore: 0 };
+    const resumed = { ...base, status: "live" as const, minute: 53, homeScore: 1, awayScore: 0 };
+    expect(compareProgress(resumed, suspended)).toBeGreaterThan(0);
+  });
+  it("still ranks a finished match ahead of a suspended one", () => {
+    const suspended = { ...base, status: "suspended" as const, minute: 52 };
+    const finished = { ...base, status: "finished" as const };
+    expect(compareProgress(finished, suspended)).toBeGreaterThan(0);
+  });
+});

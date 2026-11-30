@@ -40,8 +40,11 @@ const OVERDUE_WINDOW_MS = 4 * 60 * 60_000; // "scheduled" well past kickoff = st
 /** How often to refresh this match, or null when it can't change any more. */
 function pollInterval(m: Match, now = Date.now()): number | null {
   if (m.status === "live" || m.status === "ht") return IN_PLAY_POLL_MS;
-  if (m.status !== "scheduled") return null;
   const toKickoff = new Date(m.kickoffUtc).getTime() - now;
+  // Suspended play usually resumes the same day: keep checking, at the slower
+  // rate, for as long as a same-day restart is plausible.
+  if (m.status === "suspended") return -toKickoff < OVERDUE_WINDOW_MS ? PRE_MATCH_POLL_MS : null;
+  if (m.status !== "scheduled") return null;
   // Kickoff time has passed but we still say "scheduled": either our copy is
   // behind or the start is delayed — poll at the in-play rate until it flips.
   if (toKickoff <= 0) return -toKickoff < OVERDUE_WINDOW_MS ? IN_PLAY_POLL_MS : null;

@@ -118,9 +118,9 @@ export function teamSummary(input: {
   const { name, standing: s, next, last } = input;
   const out: string[] = [];
   if (s && s.played > 0) {
-    const where = [input.competitionName, s.groupLabel && !/^(regular season|league)/i.test(s.groupLabel) ? s.groupLabel : null]
-      .filter(Boolean)
-      .join(", ");
+    // Only a real group ("Group C") adds anything: for a league the provider's
+    // label is the league's own name again.
+    const where = [input.competitionName, s.groupLabel && /^group\b/i.test(s.groupLabel) ? s.groupLabel : null].filter(Boolean).join(", ");
     out.push(
       `${name} sit ${ordinal(s.position)}${where ? ` in the ${where}` : ""} with ${plural(s.points, "point")} from ${plural(s.played, "match", "matches")}: ${list([
         plural(s.won, "win"),

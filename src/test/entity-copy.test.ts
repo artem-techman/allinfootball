@@ -74,6 +74,15 @@ describe("team pages", () => {
     );
   });
 
+  it("names a group but never repeats the league's own name", () => {
+    expect(teamSummary({ teamId: 42, name: "Arsenal", competitionName: "Premier League", standing: { ...standing, groupLabel: "Premier League" } })).toContain(
+      "sit 1st in the Premier League with",
+    );
+    expect(teamSummary({ teamId: 1, name: "Spain", competitionName: "World Cup", standing: { ...standing, groupLabel: "Group C" } })).toContain(
+      "sit 1st in the World Cup, Group C with",
+    );
+  });
+
   it("says nothing it has no data for", () => {
     expect(teamSummary({ teamId: 42, name: "Arsenal" })).toBe("");
     expect(teamSummary({ teamId: 42, name: "Arsenal", standing: { ...standing, played: 0 } })).toBe("");

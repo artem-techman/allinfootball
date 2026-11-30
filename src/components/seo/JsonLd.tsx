@@ -30,8 +30,9 @@ const EVENT_STATUS: Record<Match["status"], string> = {
   suspended: "https://schema.org/EventPostponed",
 };
 
-function team(name: string | undefined, crest: string | undefined): Record<string, unknown> {
-  return { "@type": "SportsTeam", name, ...(crest ? { logo: crest } : {}) };
+function team(name: string | undefined, crest: string | undefined, slug?: string): Record<string, unknown> {
+  // `url` ties the team in a match to its own page (audit 2026-11-28, SEO-14).
+  return { "@type": "SportsTeam", name, ...(crest ? { logo: crest } : {}), ...(slug ? { url: `${SITE}/team/${slug}` } : {}) };
 }
 
 /**
@@ -41,8 +42,8 @@ function team(name: string | undefined, crest: string | undefined): Record<strin
  * `competitor`, which is what Google's event validators read.
  */
 export function sportsEvent(match: Match, slug: string): Record<string, unknown> {
-  const home = team(match.homeTeam?.name, match.homeTeam?.crest);
-  const away = team(match.awayTeam?.name, match.awayTeam?.crest);
+  const home = team(match.homeTeam?.name, match.homeTeam?.crest, match.homeTeam?.slug);
+  const away = team(match.awayTeam?.name, match.awayTeam?.crest, match.awayTeam?.slug);
   const comp = match.competition ? getCompetitionBySlug(match.competition.slug) : undefined;
   return {
     "@context": "https://schema.org",

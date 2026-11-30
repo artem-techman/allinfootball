@@ -14,10 +14,17 @@ export function alertRecipient(): string | null {
   return process.env.ALERT_EMAIL?.trim() || null;
 }
 
+/** Windows this instance has already mailed: no second call to the email provider. */
+const mailed = new Set<string>();
+
 export async function alertOwner(p: Problem, now = Date.now()): Promise<boolean> {
+  const windowKey = alertWindowKey(p.key, p.everyHours ?? 6, now);
+  if (mailed.has(windowKey)) return false;
   console.error(`[alert] ${p.key}: ${p.subject}. ${p.detail}`);
   const to = alertRecipient();
   if (!to) return false;
+  mailed.add(windowKey);
+  if (mailed.size > 500) mailed.clear();
   const when = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", dateStyle: "medium", timeStyle: "short" }).format(new Date(now));
   try {
     return await sendEmail({
@@ -29,7 +36,7 @@ export async function alertOwner(p: Problem, now = Date.now()): Promise<boolean>
         `Noticed ${escapeHtml(when)} (UK). The same problem is mailed at most once every ${p.everyHours ?? 6} hours.`,
       ),
       text: `${p.subject}\n\n${p.detail}\n\nNoticed ${when} (UK).`,
-      idempotencyKey: alertWindowKey(p.key, p.everyHours ?? 6, now),
+      idempotencyKey: windowKey,
     });
   } catch (err) {
     console.error("[alert] could not send:", err);

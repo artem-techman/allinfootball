@@ -9,7 +9,7 @@ import { seoMatchDescription, seoMatchTitle } from "@/lib/seo/matchCopy";
 import { JsonLd, sportsEvent, breadcrumb, competitionTableCrumb, liveBlog } from "@/components/seo/JsonLd";
 import { provider } from "@/lib/providers";
 import { highlights } from "@/lib/highlights";
-import { archiveFinishedMatch, readArchivedMatch } from "@/lib/db/matchStore";
+import { ARCHIVE_REPAIR_MS, archiveFinishedMatch, detailsComplete, readArchivedMatch } from "@/lib/db/matchStore";
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { canonicalMatchSlug } from "@/lib/seo/matchShare";
@@ -91,7 +91,21 @@ export default async function MatchPage({
       ]);
       return { events, lineups, stats, h2h };
     })());
-  const { events, lineups, stats } = details;
+  const { events } = details;
+  let { lineups, stats } = details;
+  // A saved bundle missing lineups or stats (their call failed when the match
+  // was saved) is completed from the provider while the match is recent; the
+  // fuller version then replaces the saved one. Robots never trigger the calls.
+  const repairable =
+    finished && archived?.details != null && !detailsComplete(details) && Date.now() - Date.parse(match.kickoffUtc) < ARCHIVE_REPAIR_MS;
+  if (repairable) {
+    const [freshLineups, freshStats] = await Promise.all([
+      lineups.length >= 2 ? lineups : provider.getLineups(id).catch(() => [] as Lineup[]),
+      stats.length >= 2 ? stats : provider.getStatistics(id).catch(() => [] as MatchStats[]),
+    ]);
+    if (freshLineups.length > lineups.length) lineups = freshLineups;
+    if (freshStats.length > stats.length) stats = freshStats;
+  }
   // Matches archived in bulk (for crawlers) carry no head-to-head: fetch it —
   // from the saved copy for robots, live (cached a day) for fans.
   const h2h =
@@ -129,7 +143,8 @@ export default async function MatchPage({
   // First view after the final whistle: persist the immutable bundle so every
   // later view of this match is served from our own DB (best-effort, non-blocking
   // for correctness — a failed write just means the next view archives it).
-  if (finished && !archived?.details) {
+  const repaired = repairable && (lineups !== details.lineups || stats !== details.stats);
+  if (finished && (!archived?.details || repaired)) {
     await archiveFinishedMatch(match, { events, lineups, stats, h2h }).catch(() => {});
   }
 

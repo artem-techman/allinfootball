@@ -127,10 +127,20 @@ async function readArchivedRow(id: number): Promise<ArchivedMatch | null> {
 }
 
 
+/** How long after kickoff an incomplete bundle is held back from the archive. */
+const ARCHIVE_WAIT_MS = 24 * 60 * 60_000;
+/** How long after kickoff a page view may still try to complete a saved bundle. */
+export const ARCHIVE_REPAIR_MS = 14 * 24 * 60 * 60_000;
+
+/** Both teams' lineups and both teams' stats are present. Pure, exported for tests. */
+export function detailsComplete(d: Pick<ArchivedDetails, "lineups" | "stats">): boolean {
+  return d.lineups.length >= 2 && d.stats.length >= 2;
+}
+
 /**
- * Persist a finished match with its detail bundle. Write-ONCE: a row that
- * exists is never overwritten (concurrent first views just no-op), so a later
- * bad fetch can't replace a good archive — corrections happen on read. Callers must only pass finished
+ * Persist a finished match with its detail bundle. A saved row is replaced only
+ * by a strictly fuller one (more lineups or stats, nothing lost), so a later
+ * bad fetch can't replace a good archive — other corrections happen on read. Callers must only pass finished
  * matches with a non-empty bundle — archiving an empty bundle (e.g. fetched
  * during a provider outage) would freeze the emptiness forever.
  */
@@ -144,6 +154,11 @@ export async function archiveFinishedMatch(match: Match, details: ArchivedDetail
   // not in it yet), skip — the next view archives the settled version instead.
   const goals = details.events.filter((e) => e.type === "goal" || e.type === "own_goal" || e.type === "penalty").length;
   if (goals < (match.homeScore ?? 0) + (match.awayScore ?? 0)) return;
+  // Lineups and stats count too: one failed call on the first view after full
+  // time used to freeze "Lineups unavailable" on that match for good (audit
+  // 2026-11-28, BUG-08). A day after kickoff we stop waiting and save what
+  // exists; a later, fuller reading may still replace it (see the upsert).
+  if (!detailsComplete(details) && Date.now() - Date.parse(match.kickoffUtc) < ARCHIVE_WAIT_MS) return;
   try {
     await withTimeout(
       sql`
@@ -158,7 +173,23 @@ export async function archiveFinishedMatch(match: Match, details: ArchivedDetail
           now(),
           ${EVENT_MAPPER_VERSION}
         )
-        on conflict (id) do nothing
+        on conflict (id) do update set
+          match = excluded.match,
+          details = excluded.details || jsonb_build_object('h2h',
+            case when jsonb_array_length(coalesce(excluded.details->'h2h', '[]'::jsonb)) > 0
+              then excluded.details->'h2h' else coalesce(match_archive.details->'h2h', '[]'::jsonb) end),
+          updated_at = now(),
+          mapper_version = excluded.mapper_version
+        where jsonb_array_length(coalesce(excluded.details->'events', '[]'::jsonb))
+                >= jsonb_array_length(coalesce(match_archive.details->'events', '[]'::jsonb))
+          and jsonb_array_length(coalesce(excluded.details->'lineups', '[]'::jsonb))
+                >= jsonb_array_length(coalesce(match_archive.details->'lineups', '[]'::jsonb))
+          and jsonb_array_length(coalesce(excluded.details->'stats', '[]'::jsonb))
+                >= jsonb_array_length(coalesce(match_archive.details->'stats', '[]'::jsonb))
+          and jsonb_array_length(coalesce(excluded.details->'lineups', '[]'::jsonb))
+              + jsonb_array_length(coalesce(excluded.details->'stats', '[]'::jsonb))
+                > jsonb_array_length(coalesce(match_archive.details->'lineups', '[]'::jsonb))
+              + jsonb_array_length(coalesce(match_archive.details->'stats', '[]'::jsonb))
       ` as unknown as Promise<unknown>,
       REQUEST_TIMEOUT_MS,
       undefined,

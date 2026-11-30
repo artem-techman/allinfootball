@@ -73,6 +73,13 @@ interface ScopeIndex {
 /** The last failed live batch on this instance (private health check). */
 export let lastLiveBatchError: string | null = null;
 
+/**
+ * True while this instance's last in-play batch failed: matches in play are
+ * then served from their last known reading, and /api/match flags the answer
+ * as delayed so the page shows its notice.
+ */
+export let liveBatchFailing = false;
+
 /** The last index-build failure on this instance (home-page diagnostics). */
 export let lastIndexError: string | null = null;
 
@@ -211,6 +218,13 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
    */
   const settled = new Map<number, FixtureBundle>();
   const settledAt = new Map<number, number>();
+  /**
+   * The last reading of each match in play, kept while its batch is failing:
+   * the alternative on a failed batch was the season-list record, which can be
+   * half an hour old ("scheduled", 0-0) and came with no delay notice.
+   */
+  const lastKnown = new Map<number, { bundle: FixtureBundle; at: number }>();
+  const LAST_KNOWN_FOR_MS = 15 * 60_000; // the same limit /api/live puts on its snapshot
   // "postponed" is not final: a postponed match is often replayed or restarted
   // the same day, and treating it as settled kept showing "Postponed" for the
   // life of the instance (audit 2026-11-28, BUG-05).
@@ -247,15 +261,23 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       upcomingIds.length ? getFixtureBundles(upcomingIds, TTL.preMatchDetail).catch(() => null) : new Map<number, FixtureBundle>(),
     ]);
     for (const [id, b] of live ?? []) {
+      lastKnown.set(id, { bundle: b, at: now });
       if (!SETTLED_STATUSES.has(b.match.status)) continue;
       settled.set(id, b);
       settledAt.set(id, now);
+    }
+    liveBatchFailing = inPlayIds.length > 0 && live == null;
+    // The batch failed: fall back to what we last saw of each match in play.
+    const remembered = new Map<number, FixtureBundle>();
+    for (const [id, known] of lastKnown) {
+      if (now - known.at > LAST_KNOWN_FOR_MS) lastKnown.delete(id);
+      else if (live == null && inPlayIds.includes(id)) remembered.set(id, known.bundle);
     }
     if (settled.size > 1_000) {
       settled.clear(); // bounded memory; lists cover old matches
       settledAt.clear();
     }
-    const bundles = new Map<number, FixtureBundle>([...settled, ...(upcoming ?? []), ...(live ?? [])]);
+    const bundles = new Map<number, FixtureBundle>([...settled, ...(upcoming ?? []), ...remembered, ...(live ?? [])]);
     return { bundles, inPlay: inPlayIds.length, inPlayMissing: inPlayIds.length > 0 && live == null };
   }
 

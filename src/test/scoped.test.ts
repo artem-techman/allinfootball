@@ -6,11 +6,13 @@ import type { FootballProvider, Match } from "@/lib/providers/types";
 const bundleCalls: number[][] = [];
 const bundleTtls: number[] = [];
 const finishedIds = new Set<number>();
+const batch = { failing: false };
 vi.mock("@/lib/providers/apiFootball", async (orig) => {
   const real = await orig<typeof import("@/lib/providers/apiFootball")>();
   return {
     ...real,
     getFixtureBundles: vi.fn(async (ids: number[], ttl = 45) => {
+      if (batch.failing) throw new Error("provider down");
       bundleCalls.push(ids);
       bundleTtls.push(ttl);
       return new Map(
@@ -68,6 +70,7 @@ describe("scope guard", () => {
     bundleCalls.length = 0;
     bundleTtls.length = 0;
     finishedIds.clear();
+    batch.failing = false;
   });
 
   it("out-of-scope fixture, team, league and season cost zero upstream calls", async () => {
@@ -160,6 +163,23 @@ describe("scope guard", () => {
     const p = guardProvider(inner);
     expect(await p.getLiveFixtures()).toEqual([]);
     expect(bundleCalls.length).toBe(0);
+  });
+
+  it("serves the last known reading, flagged, while the in-play batch is failing", async () => {
+    const scoped = await import("@/lib/providers/scoped");
+    const { inner } = fakeInner([fx(9, "scheduled", -30 * 60_000)]); // the list still says "scheduled"
+    const p = guardProvider(inner);
+    expect((await p.getMatch(9))?.minute).toBe(67); // a good batch: live at 67'
+    expect(scoped.liveBatchFailing).toBe(false);
+    batch.failing = true;
+    const during = await p.getMatch(9);
+    expect(during?.status).toBe("live"); // not the list's stale "scheduled"
+    expect(during?.minute).toBe(67);
+    expect(scoped.liveBatchFailing).toBe(true);
+    await expect(p.getLiveFixtures()).rejects.toThrow(/unavailable/); // /api/live then serves its snapshot as delayed
+    batch.failing = false;
+    await p.getMatch(9);
+    expect(scoped.liveBatchFailing).toBe(false);
   });
 
   it("doesn't poll the live feed when nothing of ours is in its window", async () => {

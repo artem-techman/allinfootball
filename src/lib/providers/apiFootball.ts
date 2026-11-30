@@ -1,7 +1,7 @@
 import "server-only";
 import { headers } from "next/headers";
 
-import { swr, TTL } from "@/lib/cache";
+import { LIVE_STALE_MAX_MS, swr, TTL } from "@/lib/cache";
 import {
   COMPETITIONS,
   getCompetitionByLeagueId,
@@ -1494,7 +1494,7 @@ export async function getFixtureBundles(
         }
       }
       return list;
-    });
+    }, { maxStaleMs: LIVE_STALE_MAX_MS }); // a frozen batch is served for three minutes, then it is an error
     for (const b of bundles) out.set(b.match.id, b);
   }
   return out;

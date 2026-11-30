@@ -253,10 +253,26 @@ let lastLimitDay: number | null = null;
 export const CRAWLER_UA =
   /bot\b|bot\/|crawl|spider|slurp|bingpreview|facebookexternalhit|embedly|whatsapp|telegrambot|semrush|ahrefs|mj12|dotbot|petalbot|yandex|baidu|duckduck|applebot|inspectiontool|lighthouse|headlesschrome|python-requests|curl\//i;
 
+/**
+ * Assistants fetching a page because a person just asked them something
+ * (ChatGPT, Perplexity, Claude and others browsing on a user's behalf). Each
+ * request stands for a real reader who wants the score as it is now, so they
+ * are served like a browser: live data, under the same rate limits. ChatGPT's
+ * agent used to fall under CRAWLER_UA (its user agent ends in "openai.com/bot")
+ * and was given saved data, while Perplexity's and Claude's were not: now all
+ * are treated alike (audit 2026-11-28, AEO-03). Exported for tests.
+ */
+export const ASSISTANT_UA = /ChatGPT-User|Perplexity-User|Claude-User|MistralAI-User|DuckAssistBot|Gemini-Deep-Research/i;
+
+/** Whether this user agent is served saved data only. Pure, exported for tests. */
+export function isCrawlerUa(ua: string): boolean {
+  return CRAWLER_UA.test(ua) && !ASSISTANT_UA.test(ua);
+}
+
 export async function isCrawlerRequest(): Promise<boolean> {
   try {
     const ua = (await headers()).get("user-agent") ?? "";
-    return CRAWLER_UA.test(ua);
+    return isCrawlerUa(ua);
   } catch {
     return false; // outside a request (cron jobs, the worker): not a crawler
   }

@@ -456,6 +456,23 @@ describe("crawler detection (robots never cause provider requests)", () => {
       "vercel-cron/1.0",
     ]) expect(CRAWLER_UA.test(ua)).toBe(false);
   });
+
+  it("serves assistants that fetch for a person like a browser (AEO-03)", async () => {
+    const { isCrawlerUa } = await import("@/lib/providers/apiFootball");
+    for (const ua of [
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; ChatGPT-User/1.0; +https://openai.com/bot",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Perplexity-User/1.0; +https://perplexity.ai/perplexity-user)",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko; compatible; Claude-User/1.0; +Claude-User@anthropic.com)",
+    ]) expect(isCrawlerUa(ua)).toBe(false);
+    // Their crawling and training robots still get saved data only.
+    for (const ua of [
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; GPTBot/1.2; +https://openai.com/gptbot",
+      "Mozilla/5.0 AppleWebKit/537.36 (KHTML, like Gecko); compatible; OAI-SearchBot/1.0; +https://openai.com/searchbot",
+      "Mozilla/5.0 (compatible; PerplexityBot/1.0; +https://perplexity.ai/perplexitybot)",
+      "Mozilla/5.0 (compatible; ClaudeBot/1.0; +claudebot@anthropic.com)",
+      "Mozilla/5.0 (compatible; Googlebot/2.1; +http://www.google.com/bot.html)",
+    ]) expect(isCrawlerUa(ua)).toBe(true);
+  });
 });
 
 describe("mapPlayerProfile (a player's club season)", () => {

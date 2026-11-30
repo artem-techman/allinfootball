@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { playerIndexable, playerMatchLog, playerSummary, teamSummary, teamTabHasContent } from "@/lib/seo/entityCopy";
+import { playerIndexable, playerMatchLog, playerSummary, tableSummary, teamSummary, teamTabHasContent } from "@/lib/seo/entityCopy";
 import type { Lineup, Match, MatchEvent, PlayerProfile, Standing } from "@/lib/providers/types";
 
 const profile = (over: Partial<PlayerProfile> = {}): PlayerProfile => ({
@@ -128,5 +128,28 @@ describe("image helpers (PERF-02, PERF-03)", async () => {
       "https://ichef.bbci.co.uk/ace/standard/480/cpsprodpb/ab12/live/x.jpg 480w, https://ichef.bbci.co.uk/ace/standard/800/cpsprodpb/ab12/live/x.jpg 800w, https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg 976w",
     );
     expect(heroSrcSet("https://i.guim.co.uk/img/media/abc/master/x.jpg?width=700&s=sig")).toBeUndefined();
+  });
+});
+
+describe("league table in words (SEO-08)", () => {
+  const row = (position: number, name: string, points: number, gd = 0, played = 12): Standing =>
+    ({ position, points, gd, played, groupLabel: "Premier League", team: { id: position, slug: `t-${position}`, name } }) as Standing;
+  const table = [row(1, "Arsenal", 29, 10), row(2, "Manchester City", 26, 12), row(3, "Liverpool", 24), row(4, "Chelsea", 20), row(18, "Leeds", 8), row(19, "Burnley", 7), row(20, "Luton", 5)];
+
+  it("names the leader, the gap, third place and the bottom three", () => {
+    expect(tableSummary("Premier League", table, "Monday 30 November 2026")).toBe(
+      "Arsenal lead the Premier League with 29 points from 12 matches, 3 points clear of Manchester City. Liverpool are third on 24 points. The bottom three are Leeds (8), Burnley (7) and Luton (5). Table as it stands on Monday 30 November 2026.",
+    );
+  });
+
+  it("handles a tie at the top", () => {
+    const tied = [row(1, "Arsenal", 29, 10), row(2, "Manchester City", 29, 8), ...table.slice(2)];
+    expect(tableSummary("Premier League", tied, "x")).toContain("level on points with Manchester City and ahead on goal difference");
+  });
+
+  it("says nothing for groups, a tiny table or a season not started", () => {
+    expect(tableSummary("World Cup", [...table.slice(0, 4), { ...row(1, "Spain", 9), groupLabel: "Group B" }], "x")).toBe("");
+    expect(tableSummary("Premier League", table.slice(0, 3), "x")).toBe("");
+    expect(tableSummary("MLS", table.map((r) => ({ ...r, played: 0 })), "x")).toBe("");
   });
 });

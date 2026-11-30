@@ -9,6 +9,8 @@ import { provider } from "@/lib/providers";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { currentSeasonYear } from "@/lib/season";
 import { competitionTabMetadata } from "@/lib/seo/competition";
+import { tableSummary } from "@/lib/seo/entityCopy";
+import { formatLongDate, todayKey } from "@/lib/utils/date";
 import { loadWorldCupBracket } from "@/lib/worldcup/bracket";
 import { PREVIEW_BRACKET } from "@/lib/preview/homePreview";
 
@@ -50,10 +52,12 @@ export default async function CompetitionTablePage({ params }: { params: Promise
 
   const season = await currentSeasonYear(comp);
   const standings = await provider.getStandings(comp.leagueId, season).catch(() => []);
+  const summary = tableSummary(comp.name, standings, formatLongDate(todayKey()).replace(",", ""));
 
   return (
     <CompetitionLayout slug={slug} active="table">
       <div className="space-y-5">
+        {summary && <p className="px-1 text-body leading-relaxed text-text-secondary">{summary}</p>}
         <StandingsTable rows={standings} />
         <ThirdPlaceTable rows={standings} />
       </div>

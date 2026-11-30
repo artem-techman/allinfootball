@@ -152,3 +152,27 @@ export function teamTabHasContent(tab: "overview" | "fixtures" | "results" | "sq
   if (tab === "squad") return counts.squad > 0;
   return true;
 }
+
+/**
+ * A league table in words: who leads and by how much, who follows, who is at the
+ * bottom. Only for a single table with at least four clubs that have played
+ * (not groups, not a new season with nothing played). The table page was a bare
+ * table with no text (audit 2026-11-28, SEO-08).
+ */
+export function tableSummary(competitionName: string, rows: Standing[], asOf: string): string {
+  const groups = new Set(rows.map((r) => r.groupLabel ?? ""));
+  const table = [...rows].sort((a, b) => a.position - b.position);
+  if (groups.size > 1 || table.length < 4 || !table.some((r) => r.played > 0)) return "";
+  const name = (r: Standing) => r.team?.name ?? "";
+  if (table.some((r) => !name(r))) return "";
+  const [first, second, third] = table;
+  const gap = first.points - second.points;
+  const lead =
+    gap > 0
+      ? `${name(first)} lead the ${competitionName} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, ${plural(gap, "point")} clear of ${name(second)}`
+      : `${name(first)} top the ${competitionName} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, level on points with ${name(second)} and ahead on ${first.gd !== second.gd ? "goal difference" : "goals scored"}`;
+  const bottom = table.slice(-3);
+  return `${lead}. ${name(third)} are third on ${first.points === third.points ? "the same total" : plural(third.points, "point")}. The bottom three are ${list(
+    bottom.map((r) => `${name(r)} (${r.points})`),
+  )}. Table as it stands on ${asOf}.`;
+}

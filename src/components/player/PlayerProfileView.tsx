@@ -2,9 +2,22 @@ import Link from "next/link";
 import type { PlayerProfile } from "@/lib/providers/types";
 import { Crest } from "@/components/primitives/Crest";
 import { entitySlug } from "@/lib/utils/slug";
+import type { PlayerMatchRow } from "@/lib/seo/entityCopy";
 
 /** Player profile (CLAUDE.md section 8): header + season stat tiles. */
-export function PlayerProfileView({ profile, teamLinkable = true }: { profile: PlayerProfile; teamLinkable?: boolean }) {
+export function PlayerProfileView({
+  profile,
+  teamLinkable = true,
+  summary,
+  log = [],
+}: {
+  profile: PlayerProfile;
+  teamLinkable?: boolean;
+  /** One or two plain sentences stating who the player is and the season so far. */
+  summary?: string;
+  /** The club's recent matches and what the player did in each. */
+  log?: PlayerMatchRow[];
+}) {
   const { player, stats } = profile;
   const photo = profile.photo ?? `https://media.api-sports.io/football/players/${player.id}.png`;
   const meta = [profile.teamName, player.position, player.nationality].filter(Boolean).join(" · ");
@@ -53,10 +66,12 @@ export function PlayerProfileView({ profile, teamLinkable = true }: { profile: P
         </div>
       </header>
 
+      {summary && <p className="px-1 text-body leading-relaxed text-text-secondary">{summary}</p>}
+
       <section className="rounded-card border border-hairline bg-card p-card">
-        <h3 className="mb-3 text-cardtitle text-text-primary">
+        <h2 className="mb-3 text-cardtitle text-text-primary">
           {profile.seasonLabel ? `${profile.seasonLabel} season stats` : "Season stats"}
-        </h3>
+        </h2>
         <div className="grid grid-cols-3 gap-3 sm:grid-cols-4 lg:grid-cols-7">
           {tiles.map((t) => (
             <div key={t.label} className="rounded-tile border border-hairline bg-card-2 p-3 text-center">
@@ -66,8 +81,54 @@ export function PlayerProfileView({ profile, teamLinkable = true }: { profile: P
           ))}
         </div>
       </section>
+
+      {log.length > 0 && (
+        <section className="rounded-card border border-hairline bg-card p-card">
+          <h2 className="mb-1 text-cardtitle text-text-primary">
+            {profile.teamName ? `Last ${log.length === 1 ? "match" : `${log.length} matches`} for ${profile.teamName}` : "Recent matches"}
+          </h2>
+          <ul className="divide-y divide-hairline">
+            {log.map((row) => (
+              <li key={row.match.id}>
+                <Link href={`/match/${row.match.slug}`} className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-0.5 py-2.5 hover:bg-card-2">
+                  <span className="min-w-0 text-body text-text-primary">
+                    {row.match.homeTeam?.name ?? "Home"}{" "}
+                    <span className="tabular font-semibold">
+                      {row.match.homeScore ?? "-"}–{row.match.awayScore ?? "-"}
+                    </span>{" "}
+                    {row.match.awayTeam?.name ?? "Away"}
+                  </span>
+                  <span className="text-meta text-text-secondary">{logLine(row)}</span>
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
     </div>
   );
+}
+
+const ROLE: Record<PlayerMatchRow["role"], string> = {
+  started: "Started",
+  sub: "Came on as a substitute",
+  bench: "Unused substitute",
+  absent: "Not in the squad",
+  unknown: "",
+};
+
+/** "Started · 2 goals · 1 assist · yellow card" */
+function logLine(row: PlayerMatchRow): string {
+  const n = (count: number, one: string) => (count === 1 ? `1 ${one}` : `${count} ${one}s`);
+  return [
+    ROLE[row.role],
+    row.goals ? n(row.goals, "goal") : null,
+    row.assists ? n(row.assists, "assist") : null,
+    row.yellow ? "yellow card" : null,
+    row.red ? "red card" : null,
+  ]
+    .filter(Boolean)
+    .join(" · ");
 }
 
 function numOrDash(n?: number): string {

@@ -1,0 +1,96 @@
+import { describe, expect, it } from "vitest";
+import { playerIndexable, playerMatchLog, playerSummary, teamSummary, teamTabHasContent } from "@/lib/seo/entityCopy";
+import type { Lineup, Match, MatchEvent, PlayerProfile, Standing } from "@/lib/providers/types";
+
+const profile = (over: Partial<PlayerProfile> = {}): PlayerProfile => ({
+  player: { id: 1100, slug: "e-haaland-1100", name: "E. Haaland", position: "Attacker", nationality: "Norway" },
+  displayName: "Erling Haaland",
+  age: 26,
+  teamName: "Manchester City",
+  teamId: 50,
+  seasonLabel: "2026/27",
+  stats: { appearances: 13, minutes: 1120, goals: 14, assists: 3, yellow: 1, rating: 7.854 },
+  ...over,
+});
+
+describe("player pages", () => {
+  it("indexes a player with real minutes or a goal contribution only", () => {
+    expect(playerIndexable({ appearances: 1, minutes: 10, goals: 0, assists: 0 })).toBe(false);
+    expect(playerIndexable({ appearances: 5, minutes: 449 })).toBe(false);
+    expect(playerIndexable({ appearances: 5, minutes: 450 })).toBe(true);
+    expect(playerIndexable({ appearances: 1, minutes: 12, assists: 1 })).toBe(true);
+  });
+
+  it("states who the player is and the season so far", () => {
+    expect(playerSummary(profile())).toBe(
+      "Erling Haaland is a 26-year-old attacker from Norway who plays for Manchester City. 2026/27 club season: 13 appearances, 1,120 minutes, 14 goals and 3 assists, with 1 yellow card. Average rating 7.85.",
+    );
+  });
+
+  it("copes with missing details and a player yet to feature", () => {
+    const p = profile({ displayName: undefined, age: undefined, teamName: undefined, seasonLabel: undefined, stats: {}, player: { id: 1, slug: "x-1", name: "X" } });
+    expect(playerSummary(p)).toBe("X is a footballer. No appearances this season so far.");
+    expect(playerSummary(profile({ age: 18, stats: { appearances: 1, goals: 1 } }))).toContain("is an 18-year-old attacker");
+  });
+
+  it("builds a match log from saved lineups and events", () => {
+    const match = { id: 9, slug: "a-b-9", status: "finished", homeScore: 2, awayScore: 1 } as Match;
+    const lineups = [{ starters: [{ playerId: 1100, name: "E. Haaland" }], bench: [{ playerId: 7, name: "Sub" }] }] as unknown as Lineup[];
+    const events = [
+      { type: "goal", playerId: 1100 },
+      { type: "penalty", playerId: 1100 },
+      { type: "goal", playerId: 3, relatedPlayerId: 1100 },
+      { type: "yellow", playerId: 1100 },
+      { type: "sub", playerId: 7, relatedPlayerId: 1100 },
+    ] as MatchEvent[];
+    const [row, benched, absent, unknown] = [
+      playerMatchLog(1100, [match], [{ events, lineups }])[0],
+      playerMatchLog(7, [match], [{ events: [], lineups }])[0],
+      playerMatchLog(99, [match], [{ events, lineups }])[0],
+      playerMatchLog(1100, [match], [undefined])[0],
+    ];
+    expect(row).toMatchObject({ role: "started", goals: 2, assists: 1, yellow: 1, red: 0 });
+    expect(playerMatchLog(7, [match], [{ events, lineups }])[0].role).toBe("sub");
+    expect(benched.role).toBe("bench");
+    expect(absent.role).toBe("absent");
+    expect(unknown.role).toBe("unknown");
+  });
+});
+
+describe("team pages", () => {
+  const standing = { position: 1, played: 13, won: 9, drawn: 3, lost: 1, gd: 18, points: 30, form: ["W", "W", "D", "W", "L"], groupLabel: null } as Standing;
+  const next = {
+    homeTeamId: 49,
+    awayTeamId: 42,
+    homeTeam: { id: 49, slug: "chelsea-49", name: "Chelsea" },
+    awayTeam: { id: 42, slug: "arsenal-42", name: "Arsenal" },
+    kickoffUtc: "2026-12-05T17:30:00Z",
+    competition: { name: "Premier League" },
+  } as unknown as Match;
+
+  it("states position, record, form and the next match in UK time", () => {
+    expect(teamSummary({ teamId: 42, name: "Arsenal", competitionName: "Premier League", standing, next })).toBe(
+      "Arsenal sit 1st in the Premier League with 30 points from 13 matches: 9 wins, 3 draws and 1 defeat, goal difference +18. Form in the last 5 matches: W, W, D, W, L. Next match: away to Chelsea in the Premier League on Saturday 5 December 2026, 17:30 UK time.",
+    );
+  });
+
+  it("says nothing it has no data for", () => {
+    expect(teamSummary({ teamId: 42, name: "Arsenal" })).toBe("");
+    expect(teamSummary({ teamId: 42, name: "Arsenal", standing: { ...standing, played: 0 } })).toBe("");
+  });
+
+  it("uses the right ordinal and singulars", () => {
+    const s = teamSummary({ teamId: 1, name: "X", standing: { ...standing, position: 12, points: 1, played: 1, won: 0, drawn: 1, lost: 0, gd: 0, form: ["D"] } });
+    expect(s).toBe("X sit 12th with 1 point from 1 match: 0 wins, 1 draw and 0 defeats, goal difference 0. Form in the last match: D.");
+    expect(teamSummary({ teamId: 1, name: "X", standing: { ...standing, position: 22 } })).toContain("sit 22nd");
+    expect(teamSummary({ teamId: 1, name: "X", standing: { ...standing, position: 3 } })).toContain("sit 3rd");
+  });
+
+  it("marks empty tabs as having no content", () => {
+    const none = { upcoming: 0, recent: 0, squad: 0 };
+    expect(teamTabHasContent("fixtures", none)).toBe(false);
+    expect(teamTabHasContent("results", { ...none, recent: 3 })).toBe(true);
+    expect(teamTabHasContent("squad", none)).toBe(false);
+    expect(teamTabHasContent("overview", none)).toBe(true);
+  });
+});

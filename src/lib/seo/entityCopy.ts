@@ -1,0 +1,154 @@
+import type { Lineup, Match, MatchEvent, PlayerProfile, PlayerStatLine, Standing } from "@/lib/providers/types";
+
+/**
+ * Plain sentences for player and team pages, built only from data we hold
+ * (pure: data in, text out, unit tested). Search Console listed 520 pages as
+ * "Crawled, currently not indexed", almost all player pages with about 30 words
+ * such as "1 Appearances 0 Goals 0 Assists 10 Minutes"; team pages promised a
+ * position and form in their description and showed neither (audit 2026-11-28,
+ * SEO-03, SEO-10, AEO-02).
+ */
+
+/** Minutes below which a player with no goal or assist is not worth a search result. */
+export const PLAYER_INDEX_MIN_MINUTES = 450;
+
+/** Whether a player page has enough to say to be listed in search and the sitemap. */
+export function playerIndexable(stats: PlayerStatLine): boolean {
+  return (stats.minutes ?? 0) >= PLAYER_INDEX_MIN_MINUTES || (stats.goals ?? 0) + (stats.assists ?? 0) >= 1;
+}
+
+const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+const ordinal = (n: number) => {
+  const tens = n % 100;
+  if (tens >= 11 && tens <= 13) return `${n}th`;
+  return `${n}${["th", "st", "nd", "rd"][n % 10] ?? "th"}`;
+};
+const list = (parts: string[]) =>
+  parts.length <= 1 ? parts.join("") : `${parts.slice(0, -1).join(", ")} and ${parts[parts.length - 1]}`;
+
+/** "Erling Haaland is a 26-year-old attacker from Norway who plays for Manchester City. …" */
+export function playerSummary(profile: PlayerProfile): string {
+  const name = profile.displayName ?? profile.player.name;
+  const { stats } = profile;
+  const position = profile.player.position?.toLowerCase();
+  const who = [profile.age ? `${profile.age}-year-old` : null, position ?? "footballer"].filter(Boolean).join(" ");
+  const article = /^[aeiou8]/i.test(who) || /^(11|18)-/.test(who) ? "an" : "a";
+  const first = `${name} is ${article} ${who}${profile.player.nationality ? ` from ${profile.player.nationality}` : ""}${
+    profile.teamName ? ` who plays for ${profile.teamName}` : ""
+  }.`;
+
+  const apps = stats.appearances ?? 0;
+  if (apps === 0) return `${first} No appearances${profile.seasonLabel ? ` in ${profile.seasonLabel}` : " this season"} so far.`;
+  const facts = [
+    plural(apps, "appearance"),
+    stats.minutes != null ? `${stats.minutes.toLocaleString("en-GB")} minutes` : null,
+    plural(stats.goals ?? 0, "goal"),
+    plural(stats.assists ?? 0, "assist"),
+  ].filter((x): x is string => Boolean(x));
+  const cards = [stats.yellow ? plural(stats.yellow, "yellow card") : null, stats.red ? plural(stats.red, "red card") : null].filter(
+    (x): x is string => Boolean(x),
+  );
+  const second = `${profile.seasonLabel ? `${profile.seasonLabel} club season` : "This club season"}: ${list(facts)}${
+    cards.length ? `, with ${list(cards)}` : ""
+  }${stats.rating ? `. Average rating ${stats.rating.toFixed(2)}` : ""}.`;
+  return `${first} ${second}`;
+}
+
+export interface PlayerMatchRow {
+  match: Match;
+  /** What the player did, or why there is nothing to show. */
+  role: "started" | "sub" | "bench" | "absent" | "unknown";
+  goals: number;
+  assists: number;
+  yellow: number;
+  red: number;
+}
+
+/**
+ * One row per team match: did the player start, come on, stay on the bench or
+ * miss out, and what happened. `details` are the saved match bundles (undefined
+ * where a match has none saved, which reads as "unknown").
+ */
+export function playerMatchLog(
+  playerId: number,
+  matches: Match[],
+  details: ({ events: MatchEvent[]; lineups: Lineup[] } | undefined)[],
+): PlayerMatchRow[] {
+  return matches.map((match, i) => {
+    const d = details[i];
+    const mine = (d?.events ?? []).filter((e) => e.playerId === playerId);
+    const row: PlayerMatchRow = {
+      match,
+      role: "unknown",
+      goals: mine.filter((e) => e.type === "goal" || e.type === "penalty").length,
+      assists: (d?.events ?? []).filter((e) => (e.type === "goal" || e.type === "penalty") && e.relatedPlayerId === playerId).length,
+      yellow: mine.filter((e) => e.type === "yellow").length,
+      red: mine.filter((e) => e.type === "red").length,
+    };
+    if (!d || d.lineups.length === 0) return row;
+    const started = d.lineups.some((l) => l.starters.some((p) => p.playerId === playerId));
+    const benched = d.lineups.some((l) => l.bench.some((p) => p.playerId === playerId));
+    // A substitution names the player in one of its two slots, whichever way the feed orders them.
+    const cameOn = (d.events ?? []).some((e) => e.type === "sub" && (e.playerId === playerId || e.relatedPlayerId === playerId));
+    row.role = started ? "started" : benched ? (cameOn ? "sub" : "bench") : "absent";
+    return row;
+  });
+}
+
+const ukDate = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long", year: "numeric" })
+    .format(new Date(iso))
+    .replace(",", "");
+const ukTime = (iso: string) =>
+  new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", hour: "2-digit", minute: "2-digit" }).format(new Date(iso));
+
+/**
+ * "Arsenal sit 1st in the Premier League with 30 points from 13 matches: …
+ * Form: W, W, D, W, L. Next match: away to Chelsea on Saturday 5 December 2026,
+ * 17:30 UK time." Each sentence appears only when its data exists.
+ */
+export function teamSummary(input: {
+  teamId: number;
+  name: string;
+  competitionName?: string;
+  standing?: Standing;
+  next?: Match;
+  last?: Match;
+}): string {
+  const { name, standing: s, next, last } = input;
+  const out: string[] = [];
+  if (s && s.played > 0) {
+    const where = [input.competitionName, s.groupLabel && !/^(regular season|league)/i.test(s.groupLabel) ? s.groupLabel : null]
+      .filter(Boolean)
+      .join(", ");
+    out.push(
+      `${name} sit ${ordinal(s.position)}${where ? ` in the ${where}` : ""} with ${plural(s.points, "point")} from ${plural(s.played, "match", "matches")}: ${list([
+        plural(s.won, "win"),
+        plural(s.drawn, "draw"),
+        plural(s.lost, "defeat"),
+      ])}, goal difference ${s.gd > 0 ? "+" : ""}${s.gd}.`,
+    );
+    if (s.form.length) out.push(`Form in the last ${s.form.length === 1 ? "match" : `${s.form.length} matches`}: ${s.form.join(", ")}.`);
+  }
+  if (last && last.status === "finished" && last.homeScore != null && last.awayScore != null) {
+    out.push(`Last result: ${last.homeTeam?.name ?? "Home"} ${last.homeScore}–${last.awayScore} ${last.awayTeam?.name ?? "Away"} on ${ukDate(last.kickoffUtc)}.`);
+  }
+  if (next) {
+    const home = next.homeTeamId === input.teamId;
+    const opponent = (home ? next.awayTeam : next.homeTeam)?.name;
+    if (opponent) {
+      out.push(
+        `Next match: ${home ? "at home to" : "away to"} ${opponent}${next.competition?.name ? ` in the ${next.competition.name}` : ""} on ${ukDate(next.kickoffUtc)}, ${ukTime(next.kickoffUtc)} UK time.`,
+      );
+    }
+  }
+  return out.join(" ");
+}
+
+/** Whether a team sub-page has anything on it (empty ones stay out of the index). */
+export function teamTabHasContent(tab: "overview" | "fixtures" | "results" | "squad" | "table", counts: { upcoming: number; recent: number; squad: number }): boolean {
+  if (tab === "fixtures") return counts.upcoming > 0;
+  if (tab === "results") return counts.recent > 0;
+  if (tab === "squad") return counts.squad > 0;
+  return true;
+}

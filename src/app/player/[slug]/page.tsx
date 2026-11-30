@@ -6,9 +6,11 @@ import { provider } from "@/lib/providers";
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { playerSeason } from "@/lib/seo/players";
 import { JsonLd, person } from "@/components/seo/JsonLd";
-import type { PlayerProfile } from "@/lib/providers/types";
+import type { Match, PlayerProfile } from "@/lib/providers/types";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { cache } from "react";
+import { playerIndexable, playerMatchLog, playerSummary } from "@/lib/seo/entityCopy";
+import { readArchivedMatch } from "@/lib/db/matchStore";
 import { isCrawlerRequest } from "@/lib/providers/apiFootball";
 import { readyDb } from "@/lib/db/neon";
 import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
@@ -60,8 +62,10 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: `${name} stats${season}: goals, assists & profile`,
     description: `${name}${profile.teamName ? ` (${profile.teamName})` : ""}: appearances, goals, assists, minutes and cards for the${season} season, plus position, age and nationality.`,
     path: `/player/${entitySlug(profile.player.name, id)}`,
-    // A squad player yet to feature has nothing worth a search result.
-    ...(profile.stats.appearances ? {} : { robots: { index: false, follow: true } }),
+    // A player with a few minutes and no goal or assist has nothing worth a
+    // search result: such pages were 59% of the sitemap and the bulk of what
+    // Google crawled and declined to index (audit 2026-11-28, SEO-03).
+    ...(playerIndexable(profile.stats) ? {} : { robots: { index: false, follow: true } }),
   });
 }
 
@@ -87,10 +91,21 @@ export default async function PlayerPage({ params }: { params: Promise<{ slug: s
       ).some((list) => list.length > 0)
     : false;
 
+  // The club's last five matches with what this player did in each, from the
+  // saved fixture lists and the match archive: no provider request.
+  const recent = teamLinkable && profile.teamId ? await provider.getTeamFixtures(profile.teamId, { last: 5 }).catch(() => [] as Match[]) : [];
+  const finished = recent.filter((m) => m.status === "finished");
+  const saved = await Promise.all(finished.map((m) => readArchivedMatch(m.id).catch(() => null)));
+  const log = playerMatchLog(
+    id,
+    finished,
+    saved.map((a) => (a?.details ? { events: a.details.events ?? [], lineups: a.details.lineups ?? [] } : undefined)),
+  );
+
   return (
     <AppShell>
       <JsonLd data={person(profile, canonical)} />
-      <PlayerProfileView profile={profile} teamLinkable={teamLinkable} />
+      <PlayerProfileView profile={profile} teamLinkable={teamLinkable} summary={playerSummary(profile)} log={log} />
     </AppShell>
   );
 }

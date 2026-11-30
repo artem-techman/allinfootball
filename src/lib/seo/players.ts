@@ -2,6 +2,7 @@ import "server-only";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
 import { readyDb, withTimeout } from "@/lib/db/neon";
+import { PLAYER_INDEX_MIN_MINUTES } from "./entityCopy";
 
 /**
  * Player pages for search. The SEO job saves every squad player's season profile
@@ -21,7 +22,10 @@ export interface SavedPlayer {
   contributions: number;
 }
 
-/** Saved players who have played this season, most goals + assists first (the sitemap). */
+/**
+ * Saved players with enough of a season to be worth a search result (the same
+ * rule the page uses for noindex: playerIndexable), most goals + assists first.
+ */
 export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer[]> {
   const sql = await readyDb(3_000);
   if (!sql) return [];
@@ -35,6 +39,8 @@ export async function savedPlayers(season = playerSeason()): Promise<SavedPlayer
         from provider_cache
         where key like ${`player:%:${season}`}
           and coalesce((body->'stats'->>'appearances')::int, 0) > 0
+          and (coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX_MIN_MINUTES}
+               or coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) >= 1)
         order by ga desc, apps desc
         limit 20000
       ` as unknown as Promise<{ id: number; name: string; apps: number; ga: number }[]>,

@@ -3,6 +3,7 @@ import type { Lineup, LineupPlayer, Match, MatchEvent } from "@/lib/providers/ty
 import { LineupPitch } from "./LineupPitch";
 import { EmptyState } from "@/components/primitives/EmptyState";
 import { Crest } from "@/components/primitives/Crest";
+import { decodeName } from "@/lib/utils/names";
 
 /**
  * Lineups tab (CLAUDE.md section 8): the formation pitch (when grid data exists),
@@ -118,7 +119,7 @@ function TeamLineup({
 
       {lineup.coachName && (
         <p className="mt-4 border-t border-hairline pt-3 text-meta text-text-secondary">
-          <span className="text-text-muted">Coach</span> · {lineup.coachName}
+          <span className="text-text-muted">Coach</span> · {decodeName(lineup.coachName)}
         </p>
       )}
     </section>
@@ -136,10 +137,10 @@ function Row({ p, slug, dim = false, extra }: { p: LineupPlayer; slug?: string; 
       <span className="tabular w-5 text-right text-[12px] font-semibold text-text-muted">{p.number ?? "–"}</span>
       {slug ? (
         <Link href={`/player/${slug}`} prefetch={false} className={`${name} hover:underline`}>
-          {p.name}
+          {decodeName(p.name) ?? p.name}
         </Link>
       ) : (
-        <span className={name}>{p.name}</span>
+        <span className={name}>{decodeName(p.name) ?? p.name}</span>
       )}
       {extra}
       {p.position && <span className="w-5 shrink-0 text-center text-[11px] font-semibold text-text-muted">{p.position}</span>}

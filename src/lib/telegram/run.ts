@@ -155,7 +155,27 @@ async function goals(sql: Sql, fixtures: Match[], report: RunReport) {
     const posted = (await sql`select key from telegram_posts where kind = 'goal' and status = 'sent' and key like ${`goal:${m.id}:%`}`) as { key: string }[];
     const announced = Math.max(-1, ...posted.map((r) => r.key.split(":")[2].split("-").map(Number).reduce((a, b) => a + b, 0)));
     if (announced > total) {
-      await post(sql, `disallowed:${m.id}:${score}`, "disallowed", report, () => postText(disallowedMessage(m)));
+      const key = `disallowed:${m.id}:${score}`;
+      await post(sql, key, "disallowed", report, () => postText(disallowedMessage(m)));
+      // Once the correction is out, forget the scores above the current one.
+      // Otherwise "announced" stayed at the ruled-out score and the next real
+      // goal, which brings the total back to it, was never posted (audit
+      // 2026-11-28, BUG-15). Their keys are freed so they can be used again.
+      const corrected = (await sql`select 1 from telegram_posts where key = ${key} and status = 'sent'`) as unknown[];
+      if (corrected.length) {
+        const above = (prefix: string) =>
+          posted
+            .map((r) => r.key.split(":")[2])
+            .filter((sc) => sc.split("-").map(Number).reduce((a, b) => a + b, 0) > total)
+            .map((sc) => `${prefix}:${m.id}:${sc}`);
+        const stale = [...above("goal"), ...above("seen")];
+        if (stale.length) {
+          await sql`
+            update telegram_posts set key = key || ':void:' || floor(extract(epoch from now()))::text, status = 'void'
+            where key = any(${stale})
+          `;
+        }
+      }
       continue;
     }
     if (total === 0 || announced >= total) continue;

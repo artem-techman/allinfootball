@@ -62,9 +62,11 @@ export function scorerLines(m: Match, events: MatchEvent[]): { home: string[]; a
 export function resultCaption(m: Match, events: MatchEvent[]): string {
   const { home, away } = names(m);
   const how =
-    m.resultType === "pen" || (m.homePenalty != null && m.awayPenalty != null)
+    m.homePenalty != null && m.awayPenalty != null
       ? ` (${m.homePenalty}–${m.awayPenalty} pens)`
-      : m.resultType === "aet"
+      : m.resultType === "pen"
+        ? " (on penalties)" // decided by a shootout whose score we were not given
+        : m.resultType === "aet"
         ? " (a.e.t.)"
         : "";
   const s = scorerLines(m, events);

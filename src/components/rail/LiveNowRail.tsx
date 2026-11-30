@@ -34,7 +34,11 @@ export function LiveNowRail({
 }) {
   const feed = useLiveFeed(nextMatch?.kickoffUtc);
   // Pages without their own fixture list (news, transfers) use the server's.
-  nextMatch = nextMatch ?? feed.next ?? undefined;
+  // The page's own value dates from when the page was rendered: once the feed
+  // reports a later fixture, that one is next (a page left open used to show a
+  // match that had already been played as "Kicking off").
+  const polled = feed.next ?? undefined;
+  nextMatch = polled && (!nextMatch || polled.kickoffUtc >= nextMatch.kickoffUtc) ? polled : nextMatch;
   const isPreview = feed.noKey && previewMatches.length > 0;
   const matches = isPreview ? previewMatches : feed.matches;
   const degraded = feed.degraded;

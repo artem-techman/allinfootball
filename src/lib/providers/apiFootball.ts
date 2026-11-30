@@ -10,6 +10,7 @@ import {
 import { entitySlug } from "@/lib/utils/slug";
 import { mapStatus } from "./statusMap";
 import { seasonIsOver } from "@/lib/season";
+import { decodeName } from "@/lib/utils/names";
 import { isSavedCopy, withLastGood } from "@/lib/db/lastGood";
 import type {
   Competition,
@@ -651,15 +652,7 @@ export function fixLegacyEvents(events: MatchEvent[], version: number | null | u
   );
 }
 
-/** Decode HTML entities the provider sometimes leaves in names ("O&apos;runov"). */
-export function decodeName(name: string | null | undefined): string | undefined {
-  if (!name) return undefined;
-  return name
-    .replace(/&apos;|&#0?39;/g, "'")
-    .replace(/&quot;/g, '"')
-    .replace(/&amp;/g, "&")
-    .replace(/&#(\d+);/g, (_, n: string) => String.fromCharCode(Number(n)));
-}
+export { decodeName };
 
 interface RawKit {
   primary?: string | null;
@@ -685,7 +678,7 @@ function mapLineupPlayer(p: RawLineupPlayer): LineupPlayer {
   const [row, col] = (p.grid ?? "").split(":").map((n) => Number(n));
   return {
     playerId: p.id ?? 0,
-    name: p.name,
+    name: decodeName(p.name) ?? p.name,
     number: p.number ?? undefined,
     position: p.pos ?? undefined,
     gridRow: Number.isFinite(row) ? row : undefined,
@@ -700,7 +693,7 @@ export function mapLineup(raw: RawLineup, matchId: number): Lineup {
     formation: raw.formation ?? undefined,
     starters: raw.startXI.map((s) => mapLineupPlayer(s.player)),
     bench: raw.substitutes.map((s) => mapLineupPlayer(s.player)),
-    coachName: raw.coach?.name,
+    coachName: decodeName(raw.coach?.name),
     kit: mapKit(raw.team.colors?.player),
     keeperKit: mapKit(raw.team.colors?.goalkeeper),
   };

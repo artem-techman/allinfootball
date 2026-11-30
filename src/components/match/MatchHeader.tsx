@@ -151,7 +151,8 @@ function ScorerList({ events, align, playerSlugs }: { events: MatchEvent[]; alig
           ) : (
             <span className="text-text-on-dark">{e.playerName ?? "—"}</span>
           )}{" "}
-          {e.minute}&rsquo;
+          {e.minute}
+          {e.extraMinute ? `+${e.extraMinute}` : ""}&rsquo;
           {e.type === "own_goal" ? " (OG)" : e.type === "penalty" ? " (P)" : ""}
         </li>
         );

@@ -215,7 +215,7 @@ export function MatchCenter({ bundle, intro }: { bundle: MatchBundle; intro?: Re
         </div>
         <div role="tabpanel" hidden={tab !== "stats"}>
           <h2 className="sr-only">{fixtureName} match stats</h2>
-          <StatsView home={homeStats} away={awayStats} />
+          <StatsView home={homeStats} away={awayStats} status={match.status} />
         </div>
         {tab === "highlights" && <HighlightsTab highlight={bundle.highlight} status={match.status} />}
         {/* Head-to-head and the table are in the HTML too: the page's description

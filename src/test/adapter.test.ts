@@ -175,6 +175,7 @@ describe("mapEvent", () => {
   it("decodes HTML entities in names", () => {
     expect(decodeName("O&apos;runov")).toBe("O'runov");
     expect(decodeName("A &amp; B")).toBe("A & B");
+    expect(decodeName("O&amp;apos;Shea")).toBe("O'Shea"); // doubly escaped (BUG-15)
     expect(decodeName(undefined)).toBeUndefined();
   });
 });

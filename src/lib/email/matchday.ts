@@ -74,9 +74,11 @@ export function resultEmail(clubName: string, m: Match, events: MatchEvent[], un
   const away = m.awayTeam?.name ?? "Away";
   const score = `${m.homeScore ?? 0}–${m.awayScore ?? 0}`;
   const how =
-    m.resultType === "pen" || (m.homePenalty != null && m.awayPenalty != null)
+    m.homePenalty != null && m.awayPenalty != null
       ? `After penalties (${m.homePenalty}–${m.awayPenalty})`
-      : m.resultType === "aet"
+      : m.resultType === "pen"
+        ? "After penalties"
+        : m.resultType === "aet"
         ? "After extra time"
         : "Full time";
   const url = `${SITE_URL}/match/${m.slug}?utm_source=email&utm_medium=matchday`;

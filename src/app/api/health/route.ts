@@ -73,6 +73,7 @@ export async function GET(request: Request) {
           liveSnapshotAgeSeconds: snapshot ? Math.round(snapshot.ageSeconds) : null,
           storeLiveAgeSeconds: worker?.liveAgeS ?? null,
           providerProblem: lastStatusProblem,
+          dbPingMs: sql ? await pingMs(sql) : null,
           dbProvider: dbProvider(),
           dbError: db ? null : (lastDbError ?? (await probeDb())),
         }
@@ -82,6 +83,21 @@ export async function GET(request: Request) {
     status: status === "down" ? 503 : 200,
     headers: { "Cache-Control": "no-store" },
   });
+}
+
+/** The median round trip of five trivial queries: the function-to-database distance. */
+async function pingMs(sql: NonNullable<Awaited<ReturnType<typeof readyDb>>>): Promise<number | null> {
+  try {
+    const times: number[] = [];
+    for (let i = 0; i < 5; i += 1) {
+      const t = performance.now();
+      await sql`select 1`;
+      times.push(performance.now() - t);
+    }
+    return Math.round(times.sort((a, b) => a - b)[2] * 10) / 10;
+  } catch {
+    return null;
+  }
 }
 
 /** Why the database is unreachable (private health check only). */

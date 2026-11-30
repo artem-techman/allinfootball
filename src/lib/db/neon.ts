@@ -179,6 +179,13 @@ const SCHEMA: string[] = [
     sent_at   timestamptz not null default now(),
     primary key (user_id, match_id, kind)
   )`,
+  // Shared rate-limit counters: one row per bucket per time window.
+  `create table if not exists rate_limits (
+    bucket  text        not null,
+    win     timestamptz not null,
+    hits    integer     not null default 0,
+    primary key (bucket, win)
+  )`,
   // Consecutive failures per background job, so the owner is mailed when one
   // keeps failing and not for a single slow run.
   `create table if not exists job_health (
@@ -254,7 +261,7 @@ const SCHEMA: string[] = [
   `do $$ declare t text; begin
      for t in select tablename from pg_tables where schemaname = 'public' and tablename = any(array[
        'feedback','live_snapshot','match_archive','users','login_codes','sessions','potm_votes','email_log',
-       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks','job_health'])
+       'telegram_posts','provider_cache','pep_activity','pep_chat','pep_scoreboard','leads','club_picks','job_health','rate_limits'])
      loop execute format('alter table public.%I enable row level security', t); end loop;
    end $$`,
 ];

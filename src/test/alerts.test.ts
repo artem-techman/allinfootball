@@ -55,3 +55,14 @@ describe("owner alerts", () => {
     expect(alertWindowKey("x", 6, 0)).not.toBe(alertWindowKey("y", 6, 0));
   });
 });
+
+describe("rate-limit windows", () => {
+  it("puts every moment of an hour in the same window and the next hour in another", async () => {
+    const { windowStart } = await import("@/lib/ratelimit/window");
+    const t = Date.UTC(2026, 10, 30, 14, 0, 0);
+    expect(windowStart(t, 3_600)).toBe(t);
+    expect(windowStart(t + 3_599_999, 3_600)).toBe(t);
+    expect(windowStart(t + 3_600_000, 3_600)).toBe(t + 3_600_000);
+    expect(windowStart(t + 5 * 3_600_000, 86_400)).toBe(Date.UTC(2026, 10, 30));
+  });
+});

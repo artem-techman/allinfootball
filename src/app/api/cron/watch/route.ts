@@ -46,6 +46,9 @@ export async function GET(request: Request) {
     databaseUp: sql != null,
     databaseError: sql ? null : lastDbError,
   });
+  // Housekeeping: counters from finished windows are of no further use.
+  if (sql) await sql`delete from rate_limits where win < now() - interval '2 days'`.catch(() => undefined);
+
   let mailed = 0;
   for (const p of problems) if (await alertOwner(p)) mailed += 1;
   return NextResponse.json({ problems: problems.map((p) => p.key), mailed });

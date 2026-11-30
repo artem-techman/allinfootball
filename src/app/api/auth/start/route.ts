@@ -1,6 +1,17 @@
 import { NextResponse } from "next/server";
 import { createLoginCode, normalizeEmail, sameOrigin } from "@/lib/auth";
 import { emailEnabled, escapeHtml, layout, sendEmail } from "@/lib/email";
+import { allow, clientKey, hit } from "@/lib/ratelimit";
+import { alertOwner } from "@/lib/alerts";
+
+/**
+ * Sign-in codes one address may ask for in an hour, across any number of email
+ * addresses. The per-address limit alone let a script mail unlimited strangers
+ * from our domain (audit 2026-11-28, SEC-05).
+ */
+const CODES_PER_IP_PER_HOUR = 8;
+/** Sign-in emails the whole site sends in a day, to protect the sending allowance. */
+const CODES_PER_DAY = Number(process.env.LOGIN_EMAILS_PER_DAY) || 80;
 
 /** POST /api/auth/start {email} — email a 6-digit sign-in code. */
 export const dynamic = "force-dynamic";
@@ -14,8 +25,22 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "email_unavailable" }, { status: 503 });
   }
   try {
+    // No database means no count: refuse, since this route sends email.
+    if (!(await allow(`login-ip:${clientKey(request)}`, 3_600, CODES_PER_IP_PER_HOUR, false))) {
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const issued = await createLoginCode(email);
     if ("error" in issued) return NextResponse.json({ error: issued.error }, { status: 429 });
+    const today = await hit("login-all", 86_400);
+    if (today != null && today > CODES_PER_DAY) {
+      await alertOwner({
+        key: "login-cap",
+        subject: "The daily cap on sign-in emails was reached",
+        detail: `${CODES_PER_DAY} sign-in codes were sent today, the site's ceiling. Further requests are refused until 00:00 UTC. Unless sign-ups really jumped, somebody is using the form to send email.`,
+        everyHours: 24,
+      });
+      return NextResponse.json({ error: "too_many" }, { status: 429 });
+    }
     const code = issued.code;
     const sent = await sendEmail({
       to: email,

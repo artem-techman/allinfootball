@@ -76,6 +76,13 @@ async function db() {
   return sql;
 }
 
+/** Whether an account already exists for this address. */
+export async function accountExists(email: string): Promise<boolean> {
+  const sql = await db();
+  const rows = (await sql`select 1 from users where email = ${email} limit 1`) as unknown[];
+  return rows.length > 0;
+}
+
 /** Issue a code for this address, or explain why not (rate limit). */
 export async function createLoginCode(email: string): Promise<{ code: string } | { error: "too_soon" | "too_many" }> {
   const sql = await db();

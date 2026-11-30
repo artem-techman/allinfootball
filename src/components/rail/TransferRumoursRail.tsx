@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sizedImage } from "@/lib/utils/heroImage";
 import type { Article } from "@/lib/providers/types";
 import { MediaPlaceholder } from "@/components/primitives/MediaPlaceholder";
 import { timeAgo } from "@/lib/utils/date";
@@ -34,7 +35,7 @@ export function TransferRumoursRail({ articles }: { articles: Article[] }) {
             <div
               aria-hidden
               className="h-16 w-16 shrink-0 overflow-hidden rounded-tile bg-cover bg-center"
-              style={{ backgroundImage: `url(${lead.image})` }}
+              style={{ backgroundImage: `url(${sizedImage(lead.image, 320)})` }}
             />
           ) : (
             <MediaPlaceholder className="h-16 w-16 shrink-0 rounded-tile" />

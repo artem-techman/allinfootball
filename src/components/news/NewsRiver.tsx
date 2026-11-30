@@ -1,4 +1,5 @@
 import type { Article } from "@/lib/providers/types";
+import { sizedImage } from "@/lib/utils/heroImage";
 import { NewsCard } from "./NewsCard";
 import { MediaPlaceholder } from "@/components/primitives/MediaPlaceholder";
 import { EmptyState } from "@/components/primitives/EmptyState";
@@ -42,7 +43,7 @@ function FeaturedNews({ article }: { article: Article }) {
           <div
             aria-hidden
             className="absolute inset-0 transition-transform duration-300 group-hover:scale-[1.03]"
-            style={{ background: `center/cover no-repeat url(${article.image})` }}
+            style={{ background: `center/cover no-repeat url(${sizedImage(article.image, 320)})` }}
           />
         ) : (
           <MediaPlaceholder className="absolute inset-0" />

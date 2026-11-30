@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { sizedImage } from "@/lib/utils/heroImage";
 import { timeAgo } from "@/lib/utils/date";
 
 export interface StoryItem {
@@ -40,7 +41,7 @@ export function TopStoriesCard({
             className="absolute inset-0 transition-transform duration-300 group-hover:scale-[1.03]"
             style={{
               background: featured.image
-                ? `center/cover no-repeat url(${featured.image})`
+                ? `center/cover no-repeat url(${sizedImage(featured.image, 400)})`
                 : "linear-gradient(150deg, #1a1730 0%, #131419 60%)",
             }}
           />
@@ -66,7 +67,7 @@ export function TopStoriesCard({
                   className="h-14 w-14 shrink-0 overflow-hidden rounded-tile"
                   style={{
                     background: s.image
-                      ? `center/cover no-repeat url(${s.image})`
+                      ? `center/cover no-repeat url(${sizedImage(s.image, 96)})`
                       : "linear-gradient(135deg, #1f2128, #2a2d36)",
                   }}
                 />

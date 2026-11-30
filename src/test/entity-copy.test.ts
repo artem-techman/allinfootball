@@ -143,6 +143,15 @@ describe("image helpers (PERF-02, PERF-03)", async () => {
     );
     expect(heroSrcSet("https://i.guim.co.uk/img/media/abc/master/x.jpg?width=700&s=sig")).toBeUndefined();
   });
+
+  it("asks for a news photo at the size of the card it sits in", async () => {
+    const { sizedImage } = await import("@/lib/utils/heroImage");
+    expect(sizedImage("https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg", 96)).toBe("https://ichef.bbci.co.uk/ace/standard/240/cpsprodpb/ab12/live/x.jpg");
+    expect(sizedImage("https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg", 320)).toBe("https://ichef.bbci.co.uk/ace/standard/800/cpsprodpb/ab12/live/x.jpg");
+    expect(sizedImage("https://e0.365dm.com/26/11/1920x1080/skysports-x_1.jpg?2", 320)).toBe("https://e0.365dm.com/26/11/768x432/skysports-x_1.jpg?2");
+    expect(sizedImage("https://i.guim.co.uk/img/x.jpg?width=700&s=sig", 96)).toBe("https://i.guim.co.uk/img/x.jpg?width=700&s=sig");
+    expect(sizedImage(undefined, 96)).toBeUndefined();
+  });
 });
 
 describe("league table in words (SEO-08)", () => {

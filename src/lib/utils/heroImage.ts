@@ -20,3 +20,22 @@ export function heroSrcSet(url: string): string | undefined {
   if (sky) return SKY_SIZES.map(([w, h]) => `${sky[1]}/${w}x${h}/${sky[2]} ${w}w`).join(", ");
   return undefined;
 }
+
+/**
+ * A news photo at a size that fits where it is shown: `displayPx` wide on
+ * screen, doubled for sharp screens. Cards and thumbnails used the same 976 px
+ * file as the hero; one of them was 759 KB behind a 300 px card. Sources whose
+ * URLs cannot be resized are returned unchanged.
+ */
+export function sizedImage(url: string | undefined, displayPx: number): string | undefined {
+  if (!url) return url;
+  const want = displayPx * 2;
+  const bbc = ICHEF.exec(url);
+  if (bbc) return `${bbc[1]}/${[240, 480, 800, 976].find((w) => w >= want) ?? 976}/${bbc[2]}`;
+  const sky = SKY.exec(url);
+  if (sky) {
+    const [w, h] = ([[384, 216], [768, 432], [1600, 900]] as [number, number][]).find(([width]) => width >= want) ?? [1600, 900];
+    return `${sky[1]}/${w}x${h}/${sky[2]}`;
+  }
+  return url;
+}

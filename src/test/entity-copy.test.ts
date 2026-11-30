@@ -33,6 +33,17 @@ describe("player pages", () => {
     expect(playerSummary(profile({ age: 18, stats: { appearances: 1, goals: 1 } }))).toContain("is an 18-year-old attacker");
   });
 
+  it("does not count a penalty-shootout kick as a goal in the match log", () => {
+    const tie = { id: 9, slug: "a-b-9", status: "finished", homeScore: 1, awayScore: 1, homePenalty: 4, awayPenalty: 3 } as Match;
+    const events = [
+      { type: "goal", playerId: 5, minute: 30 },
+      { type: "goal", playerId: 6, minute: 80 },
+      { type: "penalty", playerId: 1100, minute: 120 }, // a shootout kick
+    ] as MatchEvent[];
+    expect(playerMatchLog(1100, [tie], [{ events, lineups: [] }])[0].goals).toBe(0);
+    expect(playerMatchLog(5, [tie], [{ events, lineups: [] }])[0].goals).toBe(1);
+  });
+
   it("builds a match log from saved lineups and events", () => {
     const match = { id: 9, slug: "a-b-9", status: "finished", homeScore: 2, awayScore: 1 } as Match;
     const lineups = [{ starters: [{ playerId: 1100, name: "E. Haaland" }], bench: [{ playerId: 7, name: "Sub" }] }] as unknown as Lineup[];

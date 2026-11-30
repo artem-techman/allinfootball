@@ -1,4 +1,5 @@
 import type { Lineup, Match, MatchEvent, PlayerProfile, PlayerStatLine, Standing } from "@/lib/providers/types";
+import { goalEvents } from "@/lib/utils/match";
 
 /**
  * Plain sentences for player and team pages, built only from data we hold
@@ -77,11 +78,13 @@ export function playerMatchLog(
   return matches.map((match, i) => {
     const d = details[i];
     const mine = (d?.events ?? []).filter((e) => e.playerId === playerId);
+    // goalEvents drops penalty-shootout kicks, which the feed reports as penalties.
+    const scored = goalEvents(match, d?.events ?? []).filter((e) => e.type !== "own_goal");
     const row: PlayerMatchRow = {
       match,
       role: "unknown",
-      goals: mine.filter((e) => e.type === "goal" || e.type === "penalty").length,
-      assists: (d?.events ?? []).filter((e) => (e.type === "goal" || e.type === "penalty") && e.relatedPlayerId === playerId).length,
+      goals: scored.filter((e) => e.playerId === playerId).length,
+      assists: scored.filter((e) => e.relatedPlayerId === playerId).length,
       yellow: mine.filter((e) => e.type === "yellow").length,
       red: mine.filter((e) => e.type === "red").length,
     };

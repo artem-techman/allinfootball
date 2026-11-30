@@ -48,3 +48,18 @@ export async function allow(bucket: string, windowSeconds: number, max: number, 
   const n = await hit(bucket, windowSeconds);
   return n == null ? whenUnknown : n <= max;
 }
+
+/** The count so far in the current window, without adding to it; null without a database. */
+export async function peek(bucket: string, windowSeconds: number, now = Date.now()): Promise<number | null> {
+  try {
+    const sql = await readyDb(2_000);
+    if (!sql) return null;
+    const rows = (await sql`
+      select hits from rate_limits
+      where bucket = ${bucket} and win = ${new Date(windowStart(now, windowSeconds)).toISOString()}::timestamptz
+    `) as { hits: number }[];
+    return Number(rows[0]?.hits ?? 0);
+  } catch {
+    return null;
+  }
+}

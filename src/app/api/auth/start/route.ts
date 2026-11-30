@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createLoginCode, normalizeEmail, sameOrigin } from "@/lib/auth";
 import { emailEnabled, escapeHtml, layout, sendEmail } from "@/lib/email";
-import { allow, clientKey, hit } from "@/lib/ratelimit";
+import { allow, clientKey, hit, peek } from "@/lib/ratelimit";
 import { alertOwner } from "@/lib/alerts";
 
 /**
@@ -29,10 +29,10 @@ export async function POST(request: Request) {
     if (!(await allow(`login-ip:${clientKey(request)}`, 3_600, CODES_PER_IP_PER_HOUR, false))) {
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
-    const issued = await createLoginCode(email);
-    if ("error" in issued) return NextResponse.json({ error: issued.error }, { status: 429 });
-    const today = await hit("login-all", 86_400);
-    if (today != null && today > CODES_PER_DAY) {
+    // The site-wide cap is checked BEFORE a code is created: a code that is
+    // created and then not emailed would replace the fan's earlier, valid one.
+    const sentToday = await peek("login-all", 86_400);
+    if (sentToday != null && sentToday >= CODES_PER_DAY) {
       await alertOwner({
         key: "login-cap",
         subject: "The daily cap on sign-in emails was reached",
@@ -41,6 +41,9 @@ export async function POST(request: Request) {
       });
       return NextResponse.json({ error: "too_many" }, { status: 429 });
     }
+    const issued = await createLoginCode(email);
+    if ("error" in issued) return NextResponse.json({ error: issued.error }, { status: 429 });
+    await hit("login-all", 86_400); // counts codes actually issued
     const code = issued.code;
     const sent = await sendEmail({
       to: email,

@@ -210,7 +210,11 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
    * its record can't change, so it drops out of the refresh set entirely.
    */
   const settled = new Map<number, FixtureBundle>();
-  const SETTLED_STATUSES = new Set<Match["status"]>(["finished", "postponed", "cancelled", "abandoned"]);
+  const settledAt = new Map<number, number>();
+  // "postponed" is not final: a postponed match is often replayed or restarted
+  // the same day, and treating it as settled kept showing "Postponed" for the
+  // life of the instance (audit 2026-11-28, BUG-05).
+  const SETTLED_STATUSES = new Set<Match["status"]>(["finished", "cancelled", "abandoned"]);
 
   /**
    * Fresh bundles for the live window, refreshed by need rather than all at
@@ -224,6 +228,12 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
    */
   async function windowState(idx: ScopeIndex): Promise<{ bundles: Map<number, FixtureBundle>; inPlay: number; inPlayMissing: boolean }> {
     const now = Date.now();
+    for (const [id, at] of settledAt) {
+      if (now - at > SETTLED_FOR_MS) {
+        settled.delete(id);
+        settledAt.delete(id);
+      }
+    }
     const open = windowFixtures(idx, now).filter((m) => !settled.has(m.id) && !SETTLED_STATUSES.has(m.status));
     const inPlayIds = open.filter((m) => Date.parse(m.kickoffUtc) <= now + 5 * 60_000).map((m) => m.id);
     const upcomingIds = open.filter((m) => Date.parse(m.kickoffUtc) > now + 5 * 60_000).map((m) => m.id);
@@ -236,8 +246,15 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
         : new Map<number, FixtureBundle>(),
       upcomingIds.length ? getFixtureBundles(upcomingIds, TTL.preMatchDetail).catch(() => null) : new Map<number, FixtureBundle>(),
     ]);
-    for (const [id, b] of live ?? []) if (SETTLED_STATUSES.has(b.match.status)) settled.set(id, b);
-    if (settled.size > 1_000) settled.clear(); // bounded memory; lists cover old matches
+    for (const [id, b] of live ?? []) {
+      if (!SETTLED_STATUSES.has(b.match.status)) continue;
+      settled.set(id, b);
+      settledAt.set(id, now);
+    }
+    if (settled.size > 1_000) {
+      settled.clear(); // bounded memory; lists cover old matches
+      settledAt.clear();
+    }
     const bundles = new Map<number, FixtureBundle>([...settled, ...(upcoming ?? []), ...(live ?? [])]);
     return { bundles, inPlay: inPlayIds.length, inPlayMissing: inPlayIds.length > 0 && live == null };
   }

@@ -57,7 +57,7 @@ export async function GET(request: Request) {
       sql`delete from login_codes where expires_at < now() - interval '1 day'`,
       sql`delete from sessions where expires_at < now()`,
       sql`delete from provider_cache where key like 'diag:%' and fetched_at < now() - interval '7 days'`,
-      sql`delete from provider_cache where (key like 'injuries:%' or key like 'h2hchecked:%') and fetched_at < now() - interval '45 days'`,
+      sql`delete from provider_cache where (key like 'injuries:%' or key like 'h2hchecked:%' or key like 'archivewait:%' or key like 'archiverepair:%') and fetched_at < now() - interval '45 days'`,
     ]).then(
       (done) => done.length,
       (err) => {

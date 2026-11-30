@@ -4,7 +4,7 @@ import { AppShell } from "@/components/shell/AppShell";
 import { MatchCenter, type MatchBundle } from "@/components/match/MatchCenter";
 import { MatchStory } from "@/components/match/MatchStory";
 import { TeamNews } from "@/components/match/TeamNews";
-import { readLastGood } from "@/lib/db/lastGood";
+import { lastGoodSavedAt, readLastGood, saveLastGood } from "@/lib/db/lastGood";
 import { seoMatchDescription, seoMatchTitle } from "@/lib/seo/matchCopy";
 import { JsonLd, sportsEvent, breadcrumb, competitionTableCrumb, liveBlog } from "@/components/seo/JsonLd";
 import { provider } from "@/lib/providers";
@@ -99,7 +99,12 @@ export default async function MatchPage({
   // fuller version then replaces the saved one. Robots never trigger the calls.
   const repairable =
     finished && archived?.details != null && !detailsComplete(details) && Date.now() - Date.parse(match.kickoffUtc) < ARCHIVE_REPAIR_MS;
-  if (repairable) {
+  // …and at most once a day per match: a match the provider has no lineups or
+  // stats for would otherwise be asked for again on every view for two weeks.
+  const repairKey = `archiverepair:${id}`;
+  const tryRepair = repairable && Date.now() - ((await lastGoodSavedAt([repairKey])).get(repairKey) ?? 0) > 24 * 3600_000;
+  if (tryRepair) {
+    await saveLastGood(repairKey, 1).catch(() => {});
     const [freshLineups, freshStats] = await Promise.all([
       lineups.length >= 2 ? lineups : provider.getLineups(id).catch(() => [] as Lineup[]),
       stats.length >= 2 ? stats : provider.getStatistics(id).catch(() => [] as MatchStats[]),
@@ -144,7 +149,7 @@ export default async function MatchPage({
   // First view after the final whistle: persist the immutable bundle so every
   // later view of this match is served from our own DB (best-effort, non-blocking
   // for correctness — a failed write just means the next view archives it).
-  const repaired = repairable && (lineups !== details.lineups || stats !== details.stats);
+  const repaired = tryRepair && (lineups !== details.lineups || stats !== details.stats);
   if (finished && (!archived?.details || repaired)) {
     await archiveFinishedMatch(match, { events, lineups, stats, h2h }).catch(() => {});
   }

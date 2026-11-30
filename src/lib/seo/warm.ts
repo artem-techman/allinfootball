@@ -77,8 +77,15 @@ export async function warmForCrawlers(): Promise<WarmReport> {
     const done = await archivedIds(finished);
     // Matches the provider can't give complete detail for yet (goal events
     // missing) are parked for a week instead of being re-requested every run.
-    const parked = await lastGoodSavedAt(finished.filter((id) => !done.has(id)).map((id) => `archiveskip:${id}`));
-    const todo = finished.filter((id) => !done.has(id) && now - (parked.get(`archiveskip:${id}`) ?? 0) > 7 * DAY);
+    // A match still inside the archive's one-day wait for lineups and stats is
+    // only held back for two hours, then asked for again: parking it for the
+    // week left its page without detail for crawlers all that time.
+    const open = finished.filter((id) => !done.has(id));
+    const parked = await lastGoodSavedAt(open.flatMap((id) => [`archiveskip:${id}`, `archivewait:${id}`]));
+    const todo = open.filter(
+      (id) => now - (parked.get(`archiveskip:${id}`) ?? 0) > 7 * DAY && now - (parked.get(`archivewait:${id}`) ?? 0) > 2 * 3600_000,
+    );
+    const kickoffOf = new Map(all.map((m) => [m.id, Date.parse(m.kickoffUtc)]));
     report.archivePending = todo.length;
     for (let b = 0; b < ARCHIVE_BATCHES_PER_RUN && b * 20 < todo.length; b += 1) {
       const chunk = todo.slice(b * 20, b * 20 + 20);
@@ -90,7 +97,11 @@ export async function warmForCrawlers(): Promise<WarmReport> {
       }
       const nowDone = await archivedIds(chunk);
       report.archived += nowDone.size;
-      for (const id of chunk) if (!nowDone.has(id)) await saveLastGood(`archiveskip:${id}`, 1);
+      for (const id of chunk) {
+        if (nowDone.has(id)) continue;
+        const waiting = now - (kickoffOf.get(id) ?? 0) < DAY;
+        await saveLastGood(waiting ? `archivewait:${id}` : `archiveskip:${id}`, 1);
+      }
     }
     report.archivePending = Math.max(0, report.archivePending - report.archived);
   } catch (err) {

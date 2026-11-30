@@ -10,7 +10,7 @@ import { findProblems } from "@/lib/alerts/checks";
  * provider's free /status and pings the database, and emails the owner when the
  * plan has lapsed or shrunk, the day's quota is nearly spent, or the database
  * is unreachable. Once an hour it also deletes expired rows. Costs no provider
- * quota. `?test=1` sends one test email.
+ * quota. `?test=1` sends one test email; `?tidy=1` runs the housekeeping now.
  */
 export const dynamic = "force-dynamic";
 export const maxDuration = 60;
@@ -50,17 +50,24 @@ export async function GET(request: Request) {
   });
   // Housekeeping, once an hour: rows that can never be used again. Sign-in
   // codes and sessions were never pruned before (audit 2026-11-28, SEC-07).
-  if (sql && new Date().getUTCMinutes() < 5) {
-    await Promise.all([
+  let tidied: number | null = null;
+  if (sql && (new Date().getUTCMinutes() < 5 || new URL(request.url).searchParams.get("tidy") === "1")) {
+    tidied = await Promise.all([
       sql`delete from rate_limits where win < now() - interval '2 days'`,
       sql`delete from login_codes where expires_at < now() - interval '1 day'`,
       sql`delete from sessions where expires_at < now()`,
       sql`delete from provider_cache where key like 'diag:%' and fetched_at < now() - interval '7 days'`,
       sql`delete from provider_cache where (key like 'injuries:%' or key like 'h2hchecked:%') and fetched_at < now() - interval '45 days'`,
-    ]).catch((err) => console.error("[cron:watch] housekeeping failed:", err));
+    ]).then(
+      (done) => done.length,
+      (err) => {
+        console.error("[cron:watch] housekeeping failed:", err);
+        return null;
+      },
+    );
   }
 
   let mailed = 0;
   for (const p of problems) if (await alertOwner(p)) mailed += 1;
-  return NextResponse.json({ problems: problems.map((p) => p.key), mailed });
+  return NextResponse.json({ problems: problems.map((p) => p.key), mailed, ...(tidied != null ? { tidied } : {}) });
 }

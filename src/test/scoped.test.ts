@@ -46,8 +46,9 @@ function fx(id: number, status: Match["status"], offsetMs: number, home = 100 + 
 function fakeInner(fixtures: Match[]) {
   const calls: string[] = [];
   const handler: ProxyHandler<object> = {
-    get(_t, prop: string) {
+    get(t, prop: string) {
       if (prop === "name") return "fake";
+      if (prop in t) return (t as Record<string, unknown>)[prop]; // a test's own override
       return async (...args: unknown[]) => {
         calls.push(`${prop}(${args.join(",")})`);
         if (prop === "getFixturesByLeague") return args[0] === 39 && args[1] === 2026 ? fixtures : [];
@@ -79,6 +80,29 @@ describe("scope guard", () => {
     expect(await p.getHeadToHead(1, 2)).toEqual([]);
     expect(await p.getEvents(1_400_000)).toEqual([]);
     expect(upstream()).toEqual([]);
+  });
+
+  it("says 'unknown', not 'does not exist', when a fixture list failed to load (SEO-01)", async () => {
+    const { inner } = fakeInner([fx(1, "finished", -48 * HOUR)]);
+    // One list fails; the others load.
+    inner.getFixturesByLeague = async (league: number, season: number) => {
+      if (league === 140) throw new Error("provider timeout");
+      return league === 39 && season === 2026 ? [fx(1, "finished", -48 * HOUR)] : [];
+    };
+    const p = guardProvider(inner);
+    await expect(p.getMatch(999_999)).rejects.toThrow(/incomplete/);
+    await expect(p.getTeam(999_999)).rejects.toThrow(/incomplete/);
+    expect((await p.getMatch(1))?.id).toBe(1); // a listed match is still served
+  });
+
+  it("serves a listed team from the fixture lists when its profile cannot be loaded", async () => {
+    const { inner } = fakeInner([fx(1, "finished", -48 * HOUR)]);
+    inner.getTeam = async () => {
+      throw new Error("provider timeout");
+    };
+    const p = guardProvider(inner);
+    expect((await p.getTeam(101))?.team.name).toBe("Home 101");
+    expect(await p.getTeam(999_999)).toBeUndefined(); // every list loaded: a real 404
   });
 
   it("serves an in-scope finished match from the season list with no extra call", async () => {

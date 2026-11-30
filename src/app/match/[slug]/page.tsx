@@ -13,6 +13,7 @@ import { archiveFinishedMatch, readArchivedMatch } from "@/lib/db/matchStore";
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { canonicalMatchSlug } from "@/lib/seo/matchShare";
+import { loadOrUnavailable } from "@/lib/seo/unavailable";
 import type { Injury, Lineup, Match, MatchEvent, MatchStats, Odds, Standing } from "@/lib/providers/types";
 
 export const dynamic = "force-dynamic";
@@ -26,7 +27,9 @@ export const dynamic = "force-dynamic";
 async function loadMatch(id: number): Promise<Match | undefined> {
   const archived = await readArchivedMatch(id);
   if (archived) return archived.match;
-  return provider.getMatch(id).catch(() => undefined);
+  // undefined: the fixture lists do not know this id (a real 404). A throw:
+  // they could not be read, which must not be answered as "not found".
+  return loadOrUnavailable("This match", () => provider.getMatch(id));
 }
 
 export async function generateMetadata({
@@ -63,7 +66,7 @@ export default async function MatchPage({
   if (!id) notFound();
 
   const archived = await readArchivedMatch(id);
-  const match = archived?.match ?? (await provider.getMatch(id).catch(() => undefined));
+  const match = archived?.match ?? (await loadOrUnavailable("This match", () => provider.getMatch(id)));
   if (!match) notFound();
   // Redirect decorative/stale slugs to the canonical one. Guard on both team
   // names so a partial fixture never builds a malformed slug (redirect loop).

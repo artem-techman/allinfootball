@@ -285,7 +285,12 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
     async getMatch(id) {
       const idx = await index();
       const listed = idx.fixtures.get(id);
-      if (!listed) return undefined; // out of scope: 0 calls, page 404s
+      if (!listed) {
+        // With every list loaded, an unlisted id does not exist (0 calls, the
+        // page 404s). With a list missing we cannot know: say so by throwing.
+        if (idx.failed.length) throw new Error(`fixture lists incomplete (${idx.failed.length} failed)`);
+        return undefined;
+      }
       const inWindow = windowFixtures(idx).some((m) => m.id === id);
       if (inWindow) {
         const fresh = (await windowBundles(idx)).get(id)?.match;
@@ -379,7 +384,15 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
 
     async getTeam(teamId) {
       const idx = await index();
-      return idx.teams.has(teamId) ? inner.getTeam(teamId) : undefined;
+      const entry = idx.teams.get(teamId);
+      if (!entry) {
+        if (idx.failed.length) throw new Error(`fixture lists incomplete (${idx.failed.length} failed)`);
+        return undefined;
+      }
+      // A team in the fixture lists exists. If its profile cannot be loaded the
+      // page still has the name and crest from the lists: serve that, not a 404.
+      const profile = await inner.getTeam(teamId).catch(() => undefined);
+      return profile ?? { team: entry.team };
     },
 
     async getSquad(teamId) {
@@ -403,7 +416,10 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
       // spend the rate limit either; when it's spent, fans get the saved copy.
       const cached = cache.getStale(`player:${playerId}:${season}`) != null;
       if (!cached && !(await isCrawlerRequest()) && !(await playerCallAllowed())) {
-        return readLastGood<PlayerProfile>(`player:${playerId}:${season}`);
+        const saved = await readLastGood<PlayerProfile>(`player:${playerId}:${season}`);
+        // No saved copy and no budget to ask: unknown, not "no such player".
+        if (!saved) throw new Error("player profile rate limit reached and no saved copy");
+        return saved;
       }
       return inner.getPlayer(playerId, season);
     },

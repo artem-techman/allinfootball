@@ -11,6 +11,7 @@ import { currentSeasonYear } from "@/lib/season";
 import { readArchivedMatch } from "@/lib/db/matchStore";
 import { buildMetadata, SITE_URL } from "@/lib/seo/metadata";
 import { seasonLabel } from "@/lib/seo/competition";
+import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 import { dateRange, groupRounds, indexableRounds, roundDescription, roundSummary, roundTitle, type Round } from "@/lib/seo/rounds";
 import type { Match, MatchEvent, Standing } from "@/lib/providers/types";
 
@@ -25,9 +26,15 @@ async function load(slug: string, roundSlug: string) {
   const comp = getCompetitionBySlug(slug);
   if (!comp) return undefined;
   const season = await currentSeasonYear(comp);
-  const matches = await provider.getFixturesByLeague(comp.leagueId, season).catch(() => [] as Match[]);
+  let failed: unknown;
+  const matches = await provider.getFixturesByLeague(comp.leagueId, season).catch((err) => {
+    failed = err;
+    return [] as Match[];
+  });
   const rounds = groupRounds(comp.slug, matches);
   const round = rounds.find((r) => r.slug === roundSlug);
+  // An empty or failed list cannot tell us the round does not exist.
+  if (!round && (failed || matches.length === 0)) throw new TemporarilyUnavailable("This round", failed);
   return round ? { comp, season, rounds, round } : undefined;
 }
 

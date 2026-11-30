@@ -8,6 +8,8 @@ import { playerSeason } from "@/lib/seo/players";
 import { JsonLd, person } from "@/components/seo/JsonLd";
 import type { PlayerProfile } from "@/lib/providers/types";
 import { buildMetadata } from "@/lib/seo/metadata";
+import { cache } from "react";
+import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 
 export const dynamic = "force-dynamic";
 
@@ -22,16 +24,28 @@ export const dynamic = "force-dynamic";
  */
 async function loadProfile(id: number): Promise<PlayerProfile | undefined> {
   const current = playerSeason();
-  const profile = await provider.getPlayer(id, current).catch(() => undefined);
+  let failed: unknown;
+  const attempt = (season: number) =>
+    provider.getPlayer(id, season).catch((err) => {
+      failed = err;
+      return undefined;
+    });
+  const profile = await attempt(current);
   if (profile && (profile.stats.appearances ?? 0) > 0) return profile;
-  const previous = await provider.getPlayer(id, current - 1).catch(() => undefined);
-  return previous ?? profile;
+  const found = (await attempt(current - 1)) ?? profile;
+  // Nothing found AND a lookup failed: we do not know that the player does not
+  // exist, so this must not be a 404 (audit 2026-11-28, SEO-01).
+  if (!found && failed) throw new TemporarilyUnavailable("This player", failed);
+  return found;
 }
+
+/** One lookup per request: metadata and the page share it. */
+const profileOf = cache(loadProfile);
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const id = idFromSlug(slug);
-  const profile = id ? await loadProfile(id) : undefined;
+  const profile = id ? await profileOf(id) : undefined;
   if (!profile || !id) notFound(); // real 404 status (metadata is blocking)
   const season = profile.seasonLabel ? ` ${profile.seasonLabel}` : "";
   const name = profile.displayName ?? profile.player.name;
@@ -49,7 +63,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ slug: s
   const id = idFromSlug(slug);
   if (!id) notFound();
 
-  const profile = await loadProfile(id);
+  const profile = await profileOf(id);
   if (!profile) notFound();
   const canonical = entitySlug(profile.player.name, id);
   if (canonical !== slug) permanentRedirect(`/player/${canonical}`);

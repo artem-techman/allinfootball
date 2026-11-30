@@ -7,6 +7,7 @@ import { getCompetitionByLeagueId, isInScope, type CompetitionConst } from "@/li
 import { entitySlug, idFromSlug } from "@/lib/utils/slug";
 import { buildMetadata } from "./metadata";
 import { seasonLabel } from "./competition";
+import { loadOrUnavailable } from "./unavailable";
 import type { Match } from "@/lib/providers/types";
 
 /**
@@ -67,7 +68,9 @@ const COPY: Record<TeamTab, { title: (n: string, s: string, comp?: string) => st
 export const loadTeam = cache(async (slug: string) => {
   const id = idFromSlug(slug);
   if (!id) return undefined;
-  const profile = await provider.getTeam(id).catch(() => undefined);
+  // undefined: no team with this id in our competitions (a real 404). A throw
+  // (the fixture lists could not be read) must not be answered as "not found".
+  const profile = await loadOrUnavailable("This team", () => provider.getTeam(id));
   if (!profile) return undefined;
   const [recent, upcoming] = await Promise.all([
     provider.getTeamFixtures(id, { last: 60 }).catch(() => [] as Match[]),

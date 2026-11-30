@@ -1,4 +1,5 @@
 import { AppShell } from "@/components/shell/AppShell";
+import { LocalDayHint } from "./LocalDayHint";
 import { LiveNowRail } from "@/components/rail/LiveNowRail";
 import { TopTableRail } from "@/components/rail/TopTableRail";
 import { MatchCalendar } from "./MatchCalendar";
@@ -59,6 +60,7 @@ export async function CalendarShell({ dateKey, relative }: { dateKey: string; re
                 : `Football matches on ${formatLongDate(dateKey).replace(/^\w+, /, "")}`}
         </h1>
         <p className="mt-1 text-meta text-text-secondary">{formatLongDate(dateKey)}</p>
+        {relative === "today" && <LocalDayHint ukDateKey={dateKey} />}
       </header>
 
       <MatchCalendar dateKey={dateKey} initialMatches={initialMatches} />

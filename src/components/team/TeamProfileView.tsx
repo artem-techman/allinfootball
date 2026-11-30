@@ -56,7 +56,7 @@ export function TeamProfileView({
   return (
     <div className="space-y-5">
       <header className="flex items-center gap-4 rounded-card border border-hairline bg-card p-card">
-        <Crest src={team.crest} name={team.name} size={64} />
+        <Crest src={team.crest} name={team.name} size={64} priority />
         <div>
           <h1 className="text-greeting text-text-primary">{tab === "overview" ? team.name : `${team.name} ${label.toLowerCase()}`}</h1>
           <p className="mt-0.5 text-meta text-text-secondary">

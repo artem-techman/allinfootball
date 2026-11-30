@@ -94,3 +94,30 @@ describe("team pages", () => {
     expect(teamTabHasContent("overview", none)).toBe(true);
   });
 });
+
+describe("image helpers (PERF-02, PERF-03)", async () => {
+  const { crestBucket, crestUrl } = await import("@/lib/utils/crest");
+  const { heroSrcSet } = await import("@/lib/utils/heroImage");
+
+  it("maps a provider crest to our resized copy, sized for a 2x screen", () => {
+    expect(crestUrl("https://media.api-sports.io/football/teams/42.png", 24)).toBe("/crest/48/teams/42");
+    expect(crestUrl("https://media.api-sports.io/football/teams/42.png", 56)).toBe("/crest/128/teams/42");
+    expect(crestUrl("https://media-4.api-sports.io/football/leagues/39.png", 12)).toBe("/crest/48/leagues/39");
+    expect(crestUrl("https://media.api-sports.io/football/players/1100.png", 80)).toBe("/crest/192/players/1100");
+    expect(crestBucket(400)).toBe(192);
+  });
+
+  it("leaves anything else untouched", () => {
+    expect(crestUrl("https://media.api-sports.io/flags/gb.svg", 24)).toBe("https://media.api-sports.io/flags/gb.svg");
+    expect(crestUrl("https://evil.example/football/teams/42.png", 24)).toBe("https://evil.example/football/teams/42.png");
+    expect(crestUrl("/crest/48/teams/42", 24)).toBe("/crest/48/teams/42");
+    expect(crestUrl(undefined, 24)).toBeUndefined();
+  });
+
+  it("offers smaller BBC photos to small screens and nothing for other sources", () => {
+    expect(heroSrcSet("https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg")).toBe(
+      "https://ichef.bbci.co.uk/ace/standard/480/cpsprodpb/ab12/live/x.jpg 480w, https://ichef.bbci.co.uk/ace/standard/800/cpsprodpb/ab12/live/x.jpg 800w, https://ichef.bbci.co.uk/ace/standard/976/cpsprodpb/ab12/live/x.jpg 976w",
+    );
+    expect(heroSrcSet("https://i.guim.co.uk/img/media/abc/master/x.jpg?width=700&s=sig")).toBeUndefined();
+  });
+});

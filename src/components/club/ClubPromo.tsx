@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
+import { crestUrl } from "@/lib/utils/crest";
 import Link from "next/link";
 import Image from "next/image";
 import { ChevronRightIcon } from "@/components/primitives/icons";
@@ -20,7 +21,7 @@ const CLUBS = [
   { id: 33, name: "Man United" },
   { id: 165, name: "Dortmund" },
 ];
-const crest = (id: number) => `https://media.api-sports.io/football/teams/${id}.png`;
+const crest = (id: number) => crestUrl(`https://media.api-sports.io/football/teams/${id}.png`, 36)!;
 const EVERY_MS = 2000;
 
 /**

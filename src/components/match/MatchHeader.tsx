@@ -66,7 +66,7 @@ export function MatchHeader({
 function TeamCol({ team }: { team?: Match["homeTeam"] }) {
   const inner = (
     <>
-      <Crest src={team?.crest} name={team?.name ?? "Team"} size={56} />
+      <Crest src={team?.crest} name={team?.name ?? "Team"} size={56} priority />
       <span className="text-cardtitle font-semibold">{team?.name}</span>
     </>
   );

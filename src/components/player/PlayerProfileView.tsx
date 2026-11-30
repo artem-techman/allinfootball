@@ -2,6 +2,7 @@ import Link from "next/link";
 import type { PlayerProfile } from "@/lib/providers/types";
 import { Crest } from "@/components/primitives/Crest";
 import { entitySlug } from "@/lib/utils/slug";
+import { crestUrl } from "@/lib/utils/crest";
 import type { PlayerMatchRow } from "@/lib/seo/entityCopy";
 
 /** Player profile (CLAUDE.md section 8): header + season stat tiles. */
@@ -35,11 +36,14 @@ export function PlayerProfileView({
   return (
     <div className="space-y-5">
       <header className="flex items-center gap-4 rounded-card border border-hairline bg-card p-card">
-        <span
-          className="h-20 w-20 shrink-0 rounded-full bg-card-2 bg-cover bg-center"
-          style={{ backgroundImage: `url(${photo})` }}
-          aria-label={profile.displayName ?? player.name}
-          role="img"
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img
+          src={crestUrl(photo, 80)}
+          alt={profile.displayName ?? player.name}
+          width={80}
+          height={80}
+          fetchPriority="high"
+          className="h-20 w-20 shrink-0 rounded-full bg-card-2 object-cover"
         />
         <div className="min-w-0">
           <h1 className="text-greeting text-text-primary">{profile.displayName ?? player.name}</h1>

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import { crestUrl } from "@/lib/utils/crest";
 import { HomeRecovery } from "@/components/home/HomeRecovery";
 import { saveLastGood } from "@/lib/db/lastGood";
 import { lastIndexError } from "@/lib/providers/scoped";
@@ -278,7 +279,7 @@ async function loadTopScorers(errors: string[] = []): Promise<ScorerItem[]> {
       href: s.player?.slug ? `/player/${s.player.slug}` : `/competition/${TOP_SCORERS_SLUG}/scorers`,
       team: s.team?.name ?? "",
       teamCrest: s.team?.crest,
-      portraitUrl: `https://media.api-sports.io/football/players/${s.playerId}.png`,
+      portraitUrl: crestUrl(`https://media.api-sports.io/football/players/${s.playerId}.png`, 96),
       goals: s.goals,
       assists: s.assists,
     }));

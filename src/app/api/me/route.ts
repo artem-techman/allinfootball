@@ -3,6 +3,7 @@ import { currentUser, sameOrigin, updateUser } from "@/lib/auth";
 import { clubFromCookie, resolveClub, setClubCookie } from "@/lib/club";
 import { recordClubPick } from "@/lib/club/picks";
 import { signInMethods } from "@/lib/auth/methods";
+import { allow, clientKey } from "@/lib/ratelimit";
 
 /**
  * GET  /api/me → { user: {email, matchdayEmail} | null, club, signIn: {google, email} }
@@ -28,6 +29,7 @@ export async function POST(request: Request) {
   if (!sameOrigin(request)) return NextResponse.json({ error: "forbidden" }, { status: 403 });
   const body = (await request.json().catch(() => ({}))) as { clubId?: unknown; matchdayEmail?: unknown };
   const user = await currentUser();
+  if (!(await allow(`club-ip:${clientKey(request)}`, 3_600, 20))) return NextResponse.json({ error: "too_many" }, { status: 429 });
 
   let club = await clubFromCookie();
   if (body.clubId === null) {

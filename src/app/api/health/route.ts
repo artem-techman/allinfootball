@@ -84,7 +84,7 @@ export async function GET(request: Request) {
 /** Why the database is unreachable (private health check only). */
 async function probeDb(): Promise<string> {
   const sql = rawDb();
-  if (!sql) return "no DATABASE_URL";
+  if (!sql) return "no SUPABASE_DB_URL";
   try {
     await sql`select 1`;
     return "select 1 ok (schema setup slow or failing)";

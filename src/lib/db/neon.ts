@@ -1,6 +1,5 @@
 import "server-only";
 import { createHash } from "node:crypto";
-import { neon } from "@neondatabase/serverless";
 import postgres from "postgres";
 
 /**
@@ -11,9 +10,12 @@ import postgres from "postgres";
  * once-a-minute jobs keep the database awake around the clock, so it ran out
  * mid-month (HTTP 402) and took tables, the archive and accounts offline.
  *
- * SUPABASE_DB_URL (the Supabase transaction-pooler URI) wins when set;
- * otherwise DATABASE_URL (Neon) is used. Both expose the same tiny surface:
- * a tagged-template query returning rows, plus .query() for raw DDL.
+ * SUPABASE_DB_URL (the Supabase transaction-pooler URI) is the only database.
+ * The Neon driver and its DATABASE_URL fallback were removed on 2026-11-30
+ * (audit INF-04); the file keeps its name because thirty modules import it.
+ * The client is a tagged-template query returning rows, plus .query() for DDL.
+ * (postgres.js looks up array types on each new connection. Switching that off
+ * with fetch_types: false breaks every \`= any(\${array})\` query: tested.)
  * Server-side only; on Supabase every table has row-level security switched on
  * with no policies, so the public Data API (anon key) can't read or write them.
  * (Two July leftovers broke that rule until 2026-11-28: live_snapshot and
@@ -58,25 +60,17 @@ function fromSupabase(url: string): Sql {
   return fn;
 }
 
-function fromNeon(url: string): Sql {
-  const n = neon(url);
-  const fn = ((strings: TemplateStringsArray, ...values: unknown[]) => n(strings, ...values)) as unknown as Sql;
-  fn.query = (text, params) => n.query(text, params as any[]) as unknown as Promise<any[]>;
-  return fn;
-}
-
 export function db(): Sql | null {
   if (cached === undefined) {
     const supabase = process.env.SUPABASE_DB_URL;
-    const neonUrl = process.env.DATABASE_URL;
-    cached = supabase ? fromSupabase(supabase) : neonUrl ? fromNeon(neonUrl) : null;
+    cached = supabase ? fromSupabase(supabase) : null;
   }
   return cached;
 }
 
 /** Which database is in use (private health check). */
-export function dbProvider(): "supabase" | "neon" | "none" {
-  return process.env.SUPABASE_DB_URL ? "supabase" : process.env.DATABASE_URL ? "neon" : "none";
+export function dbProvider(): "supabase" | "none" {
+  return process.env.SUPABASE_DB_URL ? "supabase" : "none";
 }
 /* eslint-enable @typescript-eslint/no-explicit-any */
 
@@ -311,7 +305,7 @@ function ensureSchema(sql: Sql): Promise<boolean> {
 
 /**
  * The database client once its tables are guaranteed to exist, or null (no
- * DATABASE_URL, or setup failed / is slow). Callers treat null exactly like "no
+ * SUPABASE_DB_URL, or setup failed / is slow). Callers treat null exactly like "no
  * database" and fall back to the provider, so a DB problem never blocks a page.
  */
 export async function readyDb(timeoutMs = 3_000): Promise<Sql | null> {

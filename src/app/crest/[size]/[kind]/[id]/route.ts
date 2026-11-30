@@ -16,7 +16,9 @@ const CACHE = "public, max-age=86400, s-maxage=2592000, stale-while-revalidate=3
 export async function GET(_request: Request, { params }: { params: Promise<{ size: string; kind: string; id: string }> }) {
   const { size, kind, id } = await params;
   const width = Number(size);
-  if (!(CREST_SIZES as readonly number[]).includes(width) || !(CREST_KINDS as readonly string[]).includes(kind) || !/^\d{1,9}$/.test(id)) {
+  // The size is matched as written: "48.0", "048" or "0x30" also equal 48 as
+  // numbers, and each spelling would be its own cache entry and its own resize.
+  if (!(CREST_SIZES as readonly number[]).some((s) => String(s) === size) || !(CREST_KINDS as readonly string[]).includes(kind) || !/^[1-9]\d{0,8}$/.test(id)) {
     return new Response("Not found", { status: 404 });
   }
   const source = `https://media.api-sports.io/football/${kind}/${id}.png`;

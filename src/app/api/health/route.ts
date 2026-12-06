@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { bearerMatches, secretMatches } from "@/lib/auth/secret";
-import { brownoutLevel, lastStatusProblem } from "@/lib/providers/apiFootball";
+import { brownoutLevel, lastPlan, lastStatusProblem } from "@/lib/providers/apiFootball";
 import { readLiveSnapshot } from "@/lib/db/matchStore";
 import { db as rawDb, dbProvider, lastDbError, readyDb } from "@/lib/db/neon";
 import { redis, getJson } from "@/lib/store/redis";
@@ -73,6 +73,7 @@ export async function GET(request: Request) {
           liveSnapshotAgeSeconds: snapshot ? Math.round(snapshot.ageSeconds) : null,
           storeLiveAgeSeconds: worker?.liveAgeS ?? null,
           providerProblem: lastStatusProblem,
+          plan: lastPlan,
           dbPingMs: sql ? await pingMs(sql) : null,
           dbProvider: dbProvider(),
           dbError: db ? null : (lastDbError ?? (await probeDb())),

@@ -48,6 +48,18 @@ describe("owner alerts", () => {
     expect(keys({ databaseUp: false, databaseError: "timeout", usage: { used: 10, limit: 100 } })).toEqual(["database-down", "plan-dropped"]);
   });
 
+  it("warns four days before the plan ends, once a day, and not earlier", () => {
+    const now = Date.parse("2026-12-30T12:00:00Z");
+    const ending = (end: string) => findProblems({ ...healthy, plan: { plan: "Pro", end, active: true } }, now);
+    expect(ending("2027-01-10T00:00:00+00:00")).toEqual([]);
+    const [p] = ending("2027-01-02T21:50:00+00:00");
+    expect(p.key).toBe("plan-ending");
+    expect(p.everyHours).toBe(24);
+    expect(p.subject).toMatch(/^API-Football plan ends in 3 days \(Saturday 2 January\)$/);
+    expect(ending("2026-12-30T20:00:00+00:00")[0].subject).toMatch(/within a day/);
+    expect(ending("2026-12-29T00:00:00+00:00")).toEqual([]); // already past: the "dropped" alerts take over
+  });
+
   it("uses one key per problem per window", () => {
     const h = 3_600_000;
     expect(alertWindowKey("x", 6, 0)).toBe(alertWindowKey("x", 6, 6 * h - 1));

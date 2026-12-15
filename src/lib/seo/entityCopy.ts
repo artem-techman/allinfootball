@@ -1,6 +1,7 @@
 import type { Lineup, Match, MatchEvent, PlayerProfile, PlayerStatLine, Standing } from "@/lib/providers/types";
 import { goalEvents } from "@/lib/utils/match";
 import { withUnit } from "@/lib/utils/units";
+import { competitionRef } from "@/lib/utils/names";
 
 export { withUnit };
 
@@ -66,7 +67,7 @@ export function keeperRecord(playerId: number, teamId: number, matches: Match[],
 }
 
 /** "the Premier League and the UEFA Champions League" */
-const compList = (names: string[]) => list(names.map((n) => `the ${n}`));
+const compList = (names: string[]) => list(names.map(competitionRef));
 
 const positionNoun = (profile: PlayerProfile) => profile.player.position?.toLowerCase() ?? "footballer";
 
@@ -236,7 +237,7 @@ export function teamSummary(input: {
     // label is the league's own name again.
     const where = [input.competitionName, s.groupLabel && /^group\b/i.test(s.groupLabel) ? s.groupLabel : null].filter(Boolean).join(", ");
     out.push(
-      `${name} sit ${ordinal(s.position)}${where ? ` in the ${where}` : ""} with ${plural(s.points, "point")} from ${plural(s.played, "match", "matches")}: ${list([
+      `${name} sit ${ordinal(s.position)}${where ? ` in ${competitionRef(where)}` : ""} with ${plural(s.points, "point")} from ${plural(s.played, "match", "matches")}: ${list([
         plural(s.won, "win"),
         plural(s.drawn, "draw"),
         plural(s.lost, "defeat"),
@@ -252,7 +253,7 @@ export function teamSummary(input: {
     const opponent = (home ? next.awayTeam : next.homeTeam)?.name;
     if (opponent) {
       out.push(
-        `Next match: ${home ? "at home to" : "away to"} ${opponent}${next.competition?.name ? ` in the ${next.competition.name}` : ""} on ${ukDate(next.kickoffUtc)}, ${ukTime(next.kickoffUtc)} UK time.`,
+        `Next match: ${home ? "at home to" : "away to"} ${opponent}${next.competition?.name ? ` in ${competitionRef(next.competition.name)}` : ""} on ${ukDate(next.kickoffUtc)}, ${ukTime(next.kickoffUtc)} UK time.`,
       );
     }
   }
@@ -283,8 +284,8 @@ export function tableSummary(competitionName: string, rows: Standing[], asOf: st
   const gap = first.points - second.points;
   const lead =
     gap > 0
-      ? `${name(first)} lead the ${competitionName} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, ${plural(gap, "point")} clear of ${name(second)}`
-      : `${name(first)} top the ${competitionName} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, level on points with ${name(second)} and ahead on ${first.gd !== second.gd ? "goal difference" : "goals scored"}`;
+      ? `${name(first)} lead ${competitionRef(competitionName)} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, ${plural(gap, "point")} clear of ${name(second)}`
+      : `${name(first)} top ${competitionRef(competitionName)} with ${plural(first.points, "point")} from ${plural(first.played, "match", "matches")}, level on points with ${name(second)} and ahead on ${first.gd !== second.gd ? "goal difference" : "goals scored"}`;
   const bottom = table.slice(-3);
   return `${lead}. ${name(third)} are third on ${first.points === third.points ? "the same total" : plural(third.points, "point")}. The bottom three are ${list(
     bottom.map((r) => `${name(r)} (${r.points})`),

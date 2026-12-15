@@ -251,6 +251,17 @@ describe("goalkeeper pages", () => {
     );
   });
 
+  it("names competitions the way English does ('in La Liga', 'the Premier League')", () => {
+    const keeper = { starts: 18, cleanSheets: 7, competitions: ["La Liga", "UEFA Champions League"] };
+    const oblak = { ...raya, displayName: "Jan Oblak", teamName: "Atletico Madrid", stats: { ...raya.stats, saves: undefined, conceded: undefined } };
+    expect(playerSummary(oblak, keeper)).toContain("Jan Oblak has kept 7 clean sheets in 18 starts in La Liga and the UEFA Champions League.");
+    // Saves and conceded unknown: say neither rather than "0".
+    expect(playerSummary(oblak, keeper)).toContain("21 appearances and 1,874 minutes, with 1 yellow card");
+    expect(playerDescription(oblak, keeper)).toBe(
+      "Jan Oblak, 31, Spain: 21 appearances and 7 clean sheets for Atletico Madrid in 2026/27. Match-by-match record, competitions and profile.",
+    );
+  });
+
   it("keeps outfield titles about goals and assists", () => {
     expect(playerTitle(profile())).toBe("Erling Haaland: Manchester City attacker stats 2026/27, goals, assists & age");
     expect(playerDescription(profile())).toBe(

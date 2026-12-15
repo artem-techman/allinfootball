@@ -239,7 +239,11 @@ export async function startersByMatch(ids: number[]): Promise<Map<number, Set<nu
   if (!sql) return out;
   try {
     const rows = (await withTimeout(
-      sql`select id, jsonb_path_query_array(details->'lineups', '$[*].starters[*].playerId') as starters
+      // Rows written 25–31 Oct 2026 hold the bundle as a jsonb string (see
+      // asJson in lastGood.ts): unwrap those before reading the line-ups.
+      sql`select id, jsonb_path_query_array(
+            (case when jsonb_typeof(details) = 'string' then (details #>> '{}')::jsonb else details end)->'lineups',
+            '$[*].starters[*].playerId') as starters
           from match_archive where id = any(${ids})` as unknown as Promise<{ id: string | number; starters: unknown }[]>,
       REQUEST_TIMEOUT_MS,
       [],

@@ -561,6 +561,15 @@ describe("mapPlayerProfile (a player's club season)", () => {
       ["UEFA Nations League", 5, true],
     ]);
   });
+
+  it("leaves a stat unknown when the provider sends null everywhere, instead of showing 0", () => {
+    const p = mapPlayerProfile(raw); // Isak's lines carry no saves, conceded, shots or starts
+    expect(p.stats.saves).toBeUndefined();
+    expect(p.stats.conceded).toBeUndefined();
+    expect(p.stats.starts).toBeUndefined();
+    expect(p.stats.shots).toBeUndefined();
+    expect(p.stats.goals).toBe(9);
+  });
 });
 
 describe("timeout cool-down (a slow provider is not hammered)", () => {

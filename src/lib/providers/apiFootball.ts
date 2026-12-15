@@ -1039,6 +1039,10 @@ interface RawPlayerStatLine {
 /** Sum one or more provider stat lines into ours. Zero appearances read as "none". */
 function statLine(lines: RawPlayerStatLine[]): PlayerStatLine {
   const sum = (sel: (s: RawPlayerStatLine) => number | null | undefined) => lines.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
+  // Fields the provider often leaves null (saves for an outfield player,
+  // starts in some feeds): no value anywhere means "not known", not 0.
+  const sumKnown = (sel: (s: RawPlayerStatLine) => number | null | undefined) =>
+    lines.some((s) => sel(s) != null) ? sum(sel) : undefined;
   // A competition with no rating arrives as null, and Number(null) is 0: those
   // zeros dragged averages down to "1.58". Rated lines only, weighted by games.
   const rated = lines
@@ -1047,19 +1051,19 @@ function statLine(lines: RawPlayerStatLine[]): PlayerStatLine {
   const ratedGames = rated.reduce((acc, r) => acc + r.games, 0);
   return {
     appearances: sum((s) => s.games?.appearences) || undefined,
-    starts: sum((s) => s.games?.lineups),
+    starts: sumKnown((s) => s.games?.lineups),
     minutes: sum((s) => s.games?.minutes) || undefined,
     goals: sum((s) => s.goals?.total),
     assists: sum((s) => s.goals?.assists),
     yellow: sum((s) => s.cards?.yellow),
     red: sum((s) => s.cards?.red),
     rating: ratedGames ? rated.reduce((acc, r) => acc + r.rating * r.games, 0) / ratedGames : undefined,
-    shots: sum((s) => s.shots?.total),
-    shotsOnTarget: sum((s) => s.shots?.on),
-    keyPasses: sum((s) => s.passes?.key),
-    penaltyGoals: sum((s) => s.penalty?.scored),
-    conceded: sum((s) => s.goals?.conceded),
-    saves: sum((s) => s.goals?.saves),
+    shots: sumKnown((s) => s.shots?.total),
+    shotsOnTarget: sumKnown((s) => s.shots?.on),
+    keyPasses: sumKnown((s) => s.passes?.key),
+    penaltyGoals: sumKnown((s) => s.penalty?.scored),
+    conceded: sumKnown((s) => s.goals?.conceded),
+    saves: sumKnown((s) => s.goals?.saves),
   };
 }
 

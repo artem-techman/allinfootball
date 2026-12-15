@@ -3,8 +3,7 @@ import type { PlayerProfile } from "@/lib/providers/types";
 import { Crest } from "@/components/primitives/Crest";
 import { entitySlug } from "@/lib/utils/slug";
 import { crestUrl } from "@/lib/utils/crest";
-import { isGoalkeeper, withUnit, type KeeperRecord, type PlayerMatchRow } from "@/lib/seo/entityCopy";
-import { competitionRef } from "@/lib/utils/names";
+import { compList, isGoalkeeper, withUnit, type KeeperRecord, type PlayerMatchRow } from "@/lib/seo/entityCopy";
 
 /** Player profile (CLAUDE.md section 8): header + season stat tiles. */
 export function PlayerProfileView({
@@ -117,7 +116,7 @@ export function PlayerProfileView({
         {gk && keeper && (
           <p className="mt-3 text-meta text-text-muted">
             Clean sheets: matches started with no goal conceded, in{" "}
-            {keeper.competitions.length ? keeper.competitions.map(competitionRef).join(" and ") : "the competitions we cover"}.
+            {keeper.competitions.length ? compList(keeper.competitions) : "the competitions we cover"}.
           </p>
         )}
       </section>

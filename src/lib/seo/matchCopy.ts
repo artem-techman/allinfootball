@@ -36,13 +36,22 @@ const KICKOFF_CITIES: [string, string][] = [
   ["New York", "America/New_York"],
 ];
 
-/** "21:00 in Lagos, 22:00 in Johannesburg, 23:00 in Nairobi and 15:00 in New York". Cities on the same time are grouped. */
+/**
+ * "21:00 in Lagos, 22:00 in Johannesburg, 23:00 in Nairobi and 15:00 in New
+ * York". Cities on the same time are grouped. When the local date is not the
+ * UK date the weekday is added ("00:00 Sunday in Nairobi", "19:30 Saturday in
+ * New York"), since the sentence before gives the UK date.
+ */
 export function kickoffAround(iso: string): string {
-  const at = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(new Date(iso));
+  const date = new Date(iso);
+  const at = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  const day = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long" }).format(date);
+  const ukDay = day(UK);
   const byTime = new Map<string, string[]>();
   for (const [city, tz] of KICKOFF_CITIES) {
-    const t = at(tz);
-    byTime.set(t, [...(byTime.get(t) ?? []), city]);
+    const local = day(tz);
+    const key = local === ukDay ? at(tz) : `${at(tz)} ${local}`;
+    byTime.set(key, [...(byTime.get(key) ?? []), city]);
   }
   const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
   return and([...byTime.entries()].map(([t, cities]) => `${t} in ${and(cities)}`));

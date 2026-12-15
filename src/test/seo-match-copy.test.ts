@@ -87,6 +87,10 @@ describe("kick-off around the world and competition names", () => {
     expect(kickoffAround("2026-12-19T20:00:00Z")).toBe("21:00 in Lagos, 22:00 in Johannesburg, 23:00 in Nairobi and 15:00 in New York");
     // British Summer Time: Lagos matches the UK clock but is still listed.
     expect(kickoffAround("2026-08-22T14:00:00Z")).toBe("15:00 in Lagos, 16:00 in Johannesburg, 17:00 in Nairobi and 10:00 in New York");
+    // A late MLS kick-off: still Saturday evening in New York, Sunday in the UK.
+    expect(kickoffAround("2026-12-20T00:30:00Z")).toBe("01:30 in Lagos, 02:30 in Johannesburg, 03:30 in Nairobi and 19:30 Saturday in New York");
+    // 21:00 UK in winter is midnight in Nairobi, the next day.
+    expect(kickoffAround("2026-12-19T21:00:00Z")).toBe("22:00 in Lagos, 23:00 in Johannesburg, 00:00 Sunday in Nairobi and 16:00 in New York");
   });
 });
 

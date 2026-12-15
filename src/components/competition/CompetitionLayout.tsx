@@ -12,14 +12,14 @@ export type CompetitionTab = "fixtures" | "table" | "scorers" | "news";
 const TABS: { id: CompetitionTab; label: string }[] = [
   { id: "fixtures", label: "Fixtures" },
   { id: "table", label: "Table" },
-  { id: "scorers", label: "Scorers" },
+  { id: "scorers", label: "Stats" },
   { id: "news", label: "News" },
 ];
 
 const TAB_HEADING: Record<CompetitionTab, string> = {
   fixtures: "fixtures and results",
   table: "table",
-  scorers: "top scorers",
+  scorers: "stats",
   news: "news",
 };
 

@@ -23,10 +23,13 @@ const COPY: Record<CompetitionTab, { title: (n: string, season: string) => strin
     description: (n, season) =>
       `The ${n} table for ${season}, updated live: positions, points, goal difference and each team's form over their last five matches.`,
   },
+  // People search "{competition} stats" far more than "top scorers" (2,999 of
+  // the Champions League page's 3,038 "stats" impressions), so the page is
+  // the competition's stats page; the URL stays /scorers.
   scorers: {
-    title: (n, season) => `${n} top scorers ${season}: goals & assists`,
+    title: (n, season) => `${n} stats ${season}: top scorers, assists & team records`,
     description: (n, season) =>
-      `${n} top scorers for ${season}: the Golden Boot race, leading goalscorers and assist providers, updated after every match.`,
+      `${n} stats for ${season}: top scorers, assists, goals plus assists and team records, updated after every match.`,
   },
   news: {
     title: (n) => `${n} news: latest headlines`,
@@ -36,14 +39,14 @@ const COPY: Record<CompetitionTab, { title: (n: string, season: string) => strin
 };
 
 /** Metadata for /competition/[slug]/[tab]. Unknown slugs 404 in the page. */
-export function competitionTabMetadata(slug: string, tab: CompetitionTab): Metadata {
+export function competitionTabMetadata(slug: string, tab: CompetitionTab, description?: string): Metadata {
   const comp = getCompetitionBySlug(slug);
   if (!comp) notFound(); // real 404 (metadata is blocking), not a soft 200
   const copy = COPY[tab];
   const season = seasonLabel(comp);
   return buildMetadata({
     title: copy.title(comp.name, season),
-    description: copy.description(comp.name, season),
+    description: description ?? copy.description(comp.name, season),
     path: `/competition/${comp.slug}/${tab}`,
   });
 }

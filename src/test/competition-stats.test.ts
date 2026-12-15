@@ -68,7 +68,7 @@ describe("competition stats page", () => {
 
   it("gives no records for group tables or before three matches, and leaves out records nobody holds", () => {
     const grouped = table.map((r, i) => ({ ...r, groupLabel: i < 2 ? "Group A" : "Group B" }));
-    expect(teamRecords(grouped)).toEqual([]);
+    expect(teamRecords(grouped, "league phase")).toEqual([]);
     expect(teamRecords(table.map((r) => ({ ...r, played: 2 })))).toEqual([]);
     const goalless = table.map((r) => ({ ...r, played: 3, won: 0, drawn: 3, gf: 0, ga: 0, gd: 0 }));
     expect(teamRecords(goalless)).toEqual([{ label: "Fewest goals conceded", teamId: 1, teamName: "Arsenal", value: "0 in 3 matches" }]);
@@ -95,6 +95,17 @@ describe("competition stats page", () => {
     );
     const pair = [scorer(1, "A", "X", 4, 0), scorer(2, "B", "Y", 4, 0)];
     expect(statsDescription("Serie A", "2026/27", pair, [])).toMatch(/^Top scorers: A and B \(4\)\./);
+  });
+
+  it("spans both conferences of a split domestic league (MLS)", () => {
+    const conferences = table.map((r, i) => ({ ...r, groupLabel: i % 2 ? "Western Conference" : "Eastern Conference", position: i < 2 ? 1 : 2 }));
+    expect(teamRecords(conferences, "season").map((r) => r.teamName)).toEqual(["Bayern", "Inter", "Arsenal", "Arsenal"]);
+  });
+
+  it("does not promise team records for tournaments", () => {
+    expect(statsDescription("FIFA World Cup", "2026", [], [], false)).toBe(
+      "FIFA World Cup stats for 2026: top scorers, assists, goals plus assists, updated after every match.",
+    );
   });
 });
 

@@ -35,20 +35,28 @@ export function recordScope(type: "league" | "cup" | "international"): RecordSco
   return type === "league" ? "season" : "league phase";
 }
 
+/** Whether a competition can show team records at all (tournaments play in groups, then knockouts). */
+export function hasTeamRecords(type: "league" | "cup" | "international"): boolean {
+  return type !== "international";
+}
+
 /** Fewer matches than this in the table and records would crown whoever played first. */
 const RECORDS_MIN_PLAYED = 3;
 
 /**
- * Best attack, best defence, most wins and best goal difference, from ONE
- * table. Group tables (World Cup, Nations League) give none: positions restart
- * in every group and groups play different numbers of matches, so "best" across
- * them means little, and they leave out the knockout rounds. Ties go to the team
- * placed higher. A record nobody has yet (no wins, no positive goal difference)
+ * Best attack, best defence, most wins and best goal difference. A cup's or
+ * tournament's group tables (World Cup, Nations League) give none: groups play
+ * different numbers of matches, so "best" across them means little, and they
+ * leave out the knockout rounds. Ties go to the team placed higher. A record nobody has yet (no wins, no positive goal difference)
  * is left out. Empty until teams have played RECORDS_MIN_PLAYED matches.
  */
-export function teamRecords(rows: Standing[]): TeamRecord[] {
-  if (new Set(rows.map((r) => r.groupLabel ?? "")).size > 1) return [];
-  const list = teams(rows).sort((a, b) => a.position - b.position);
+export function teamRecords(rows: Standing[], scope: RecordScope = "season"): TeamRecord[] {
+  // A domestic league split into conferences (MLS: East and West) plays one
+  // schedule, so its records span both; cup and tournament groups do not.
+  if (scope !== "season" && new Set(rows.map((r) => r.groupLabel ?? "")).size > 1) return [];
+  // Ties go to the better-placed team; across conferences, by points, then
+  // goal difference, then goals scored (positions restart per conference).
+  const list = teams(rows).sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf || a.position - b.position);
   if (list.length < 4) return [];
   const maxPlayed = Math.max(...list.map((r) => r.played));
   if (maxPlayed < RECORDS_MIN_PLAYED) return [];
@@ -129,7 +137,7 @@ export function statsSummary(
   if (both && goals && both.value > goals.value) {
     out.push(`Most goals and assists combined: ${joinNames(both.names)}, ${both.value}${both.names.length > 1 ? " each" : ""}.`);
   }
-  const records = teamRecords(standings);
+  const records = teamRecords(standings, scope);
   const attack = records.find((r) => r.label === "Most goals scored");
   const defence = records.find((r) => r.label === "Fewest goals conceded");
   const phase = scope === "league phase" ? " in the league phase" : "";
@@ -139,7 +147,13 @@ export function statsSummary(
 }
 
 /** Meta description: the leaders first, then what the page holds. */
-export function statsDescription(competitionName: string, season: string, scorers: TopScorer[], assists: TopScorer[]): string {
+export function statsDescription(
+  competitionName: string,
+  season: string,
+  scorers: TopScorer[],
+  assists: TopScorer[],
+  withRecords = true,
+): string {
   const all = merged(scorers, assists);
   const goals = leaders(all, (r) => r.goals);
   const helpers = leaders(all, (r) => r.assists);
@@ -148,7 +162,7 @@ export function statsDescription(competitionName: string, season: string, scorer
     goals ? `${goals.names.length > 1 ? "top scorers" : "top scorer"}: ${bare(goals.names)} (${goals.value})` : null,
     helpers ? `most assists: ${bare(helpers.names)} (${helpers.value})` : null,
   ].filter((x): x is string => Boolean(x));
-  const tail = `${competitionName} stats for ${season}: top scorers, assists, goals plus assists and team records, updated after every match.`;
+  const tail = `${competitionName} stats for ${season}: top scorers, assists, goals plus assists${withRecords ? " and team records" : ""}, updated after every match.`;
   if (!lead.length) return tail;
   const first = lead.join(", ");
   return `${first[0].toUpperCase()}${first.slice(1)}. ${tail}`;

@@ -9,7 +9,7 @@ import { provider } from "@/lib/providers";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { currentSeasonYear } from "@/lib/season";
 import { competitionTabMetadata, seasonLabel } from "@/lib/seo/competition";
-import { recordScope, statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
+import { hasTeamRecords, recordScope, statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
 import { entitySlug } from "@/lib/utils/slug";
 
 export const dynamic = "force-dynamic";
@@ -35,7 +35,9 @@ const loadStats = cache(async (slug: string) => {
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const data = await loadStats(slug);
-  const description = data ? statsDescription(data.comp.name, seasonLabel(data.comp), data.scorers, data.assists) : undefined;
+  const description = data
+    ? statsDescription(data.comp.name, seasonLabel(data.comp), data.scorers, data.assists, hasTeamRecords(data.comp.type))
+    : undefined;
   return competitionTabMetadata(slug, "scorers", description);
 }
 
@@ -46,7 +48,7 @@ export default async function CompetitionScorersPage({ params }: { params: Promi
   const { comp, scorers, assists, standings } = data;
   const scope = recordScope(comp.type);
   const summary = statsSummary(comp.name, seasonLabel(comp), scorers, assists, standings, scope);
-  const records = teamRecords(standings);
+  const records = hasTeamRecords(comp.type) ? teamRecords(standings, scope) : [];
 
   return (
     <CompetitionLayout slug={slug} active="scorers">

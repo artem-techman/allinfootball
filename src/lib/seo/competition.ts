@@ -12,7 +12,8 @@ export function seasonLabel(comp: CompetitionConst): string {
 
 export type CompetitionTab = "fixtures" | "table" | "scorers" | "news";
 
-const COPY: Record<CompetitionTab, { title: (n: string, season: string) => string; description: (n: string, season: string) => string }> = {
+type Copy = (n: string, season: string, comp: CompetitionConst) => string;
+const COPY: Record<CompetitionTab, { title: Copy; description: Copy }> = {
   fixtures: {
     title: (n, season) => `${n} fixtures ${season}: dates, kick-off times & results`,
     description: (n, season) =>
@@ -27,9 +28,10 @@ const COPY: Record<CompetitionTab, { title: (n: string, season: string) => strin
   // the Champions League page's 3,038 "stats" impressions), so the page is
   // the competition's stats page; the URL stays /scorers.
   scorers: {
-    title: (n, season) => `${n} stats ${season}: top scorers, assists & team records`,
-    description: (n, season) =>
-      `${n} stats for ${season}: top scorers, assists, goals plus assists and team records, updated after every match.`,
+    // Tournaments (World Cup, Nations League) play groups then knockouts: no team records there.
+    title: (n, season, comp) => `${n} stats ${season}: top scorers, assists & ${comp.type === "international" ? "goals" : "team records"}`,
+    description: (n, season, comp) =>
+      `${n} stats for ${season}: top scorers, assists, goals plus assists${comp.type === "international" ? "" : " and team records"}, updated after every match.`,
   },
   news: {
     title: (n) => `${n} news: latest headlines`,
@@ -45,8 +47,8 @@ export function competitionTabMetadata(slug: string, tab: CompetitionTab, descri
   const copy = COPY[tab];
   const season = seasonLabel(comp);
   return buildMetadata({
-    title: copy.title(comp.name, season),
-    description: description ?? copy.description(comp.name, season),
+    title: copy.title(comp.name, season, comp),
+    description: description ?? copy.description(comp.name, season, comp),
     path: `/competition/${comp.slug}/${tab}`,
   });
 }

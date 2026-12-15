@@ -4,6 +4,7 @@ import { Crest } from "@/components/primitives/Crest";
 import { entitySlug } from "@/lib/utils/slug";
 import { crestUrl } from "@/lib/utils/crest";
 import { isGoalkeeper, withUnit, type KeeperRecord, type PlayerMatchRow } from "@/lib/seo/entityCopy";
+import { competitionRef } from "@/lib/utils/names";
 
 /** Player profile (CLAUDE.md section 8): header + season stat tiles. */
 export function PlayerProfileView({
@@ -57,7 +58,10 @@ export function PlayerProfileView({
         ...tile("Red", stats.red, true),
         { label: "Rating", value: stats.rating != null ? stats.rating.toFixed(2) : "-" },
       ];
-  const comps = (profile.competitions ?? []).filter((c) => (c.stats.appearances ?? 0) > 0);
+  // Club competitions first, then national-team games, each busiest first.
+  const comps = (profile.competitions ?? [])
+    .filter((c) => (c.stats.appearances ?? 0) > 0)
+    .sort((a, b) => Number(a.national) - Number(b.national) || (b.stats.appearances ?? 0) - (a.stats.appearances ?? 0));
 
   return (
     <div className="space-y-5">
@@ -112,7 +116,8 @@ export function PlayerProfileView({
         </div>
         {gk && keeper && (
           <p className="mt-3 text-meta text-text-muted">
-            Clean sheets: matches started with no goal conceded, in {keeper.competitions.join(" and ") || "our competitions"}.
+            Clean sheets: matches started with no goal conceded, in{" "}
+            {keeper.competitions.length ? keeper.competitions.map(competitionRef).join(" and ") : "the competitions we cover"}.
           </p>
         )}
       </section>

@@ -67,7 +67,7 @@ export function keeperRecord(playerId: number, teamId: number, matches: Match[],
 }
 
 /** "the Premier League and the UEFA Champions League" */
-const compList = (names: string[]) => list(names.map(competitionRef));
+export const compList = (names: string[]) => list(names.map(competitionRef));
 
 const positionNoun = (profile: PlayerProfile) => profile.player.position?.toLowerCase() ?? "footballer";
 

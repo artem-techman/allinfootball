@@ -79,3 +79,27 @@ describe("match SEO copy", () => {
     expect(resultFor(m({ status: "finished", homeScore: 1, awayScore: 1 }), 85)).toBe("D");
   });
 });
+
+describe("kick-off around the world and competition names", () => {
+  it("gives the kick-off in Lagos, Johannesburg, Nairobi and New York", async () => {
+    const { kickoffAround } = await import("@/lib/seo/matchCopy");
+    // 20:00 UK in December (UTC+0).
+    expect(kickoffAround("2026-12-19T20:00:00Z")).toBe("21:00 in Lagos, 22:00 in Johannesburg, 23:00 in Nairobi and 15:00 in New York");
+    // British Summer Time: Lagos matches the UK clock but is still listed.
+    expect(kickoffAround("2026-08-22T14:00:00Z")).toBe("15:00 in Lagos, 16:00 in Johannesburg, 17:00 in Nairobi and 10:00 in New York");
+  });
+});
+
+describe("competition names in match copy", () => {
+  it("writes 'in La Liga' but 'in the UEFA Champions League', and adds kick-off around the world", () => {
+    const laLiga = m({ competition: { id: 140, slug: "la-liga", name: "La Liga" } } as Partial<Match>);
+    const p = previewText({ match: laLiga, homeForm: [], awayForm: [], h2h: [], table: [] }).join(" ");
+    expect(p).toContain("in La Liga");
+    expect(p).not.toContain("in the La Liga");
+    expect(p).toMatch(/Kick-off is \d\d:\d\d in Lagos/);
+    const ucl = previewText({ match: m(), homeForm: [], awayForm: [], h2h: [], table: [] }).join(" ");
+    expect(ucl).toContain("in the UEFA Champions League");
+    expect(seoMatchDescription({ ...laLiga, status: "live" } as Match)).toContain("as they happen in La Liga");
+    expect(seoMatchDescription({ ...laLiga, status: "postponed", competition: undefined } as Match)).not.toContain(" in the ");
+  });
+});

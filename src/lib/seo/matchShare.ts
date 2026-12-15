@@ -1,4 +1,5 @@
 import type { Match } from "@/lib/providers/types";
+import { competitionRef } from "@/lib/utils/names";
 import { entitySlug } from "@/lib/utils/slug";
 
 /**
@@ -94,7 +95,7 @@ export function matchTitle(m: Match): string {
 /** Share/meta description that reflects the match state. */
 export function matchDescription(m: Match): string {
   const t = matchShareText(m);
-  const comp = m.competition?.name ? ` in the ${m.competition.name}` : "";
+  const comp = m.competition?.name ? ` in ${competitionRef(m.competition.name)}` : "";
   if (m.status === "finished" && m.homeScore != null && m.awayScore != null) {
     return `${t.home} ${m.homeScore}–${m.awayScore} ${t.away}${comp}: result, goals, lineups, stats and head-to-head.`;
   }

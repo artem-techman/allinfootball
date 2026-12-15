@@ -30,8 +30,27 @@ export interface Readings {
 /** The share of the day's budget at which the owner hears about it. */
 export const QUOTA_ALERT_AT = 0.9;
 
-export function findProblems(r: Readings): Problem[] {
+/** How many days before the plan's end date the owner is warned. */
+export const PLAN_WARN_DAYS = 4;
+
+export function findProblems(r: Readings, now = Date.now()): Problem[] {
   const out: Problem[] = [];
+
+  // Warn BEFORE the plan ends, not after: the plan lapsed on 1 October,
+  // 1 November and 1 December 2026, and each time the first sign was the
+  // site going stale. The provider reports the end date of the current period.
+  const ends = r.plan?.active && r.plan.end ? Date.parse(r.plan.end) : NaN;
+  if (Number.isFinite(ends) && ends > now && ends - now <= PLAN_WARN_DAYS * 86_400_000) {
+    const left = (ends - now) / 86_400_000;
+    const days = left < 1 ? 1 : Math.round(left);
+    const when = new Intl.DateTimeFormat("en-GB", { timeZone: "Europe/London", weekday: "long", day: "numeric", month: "long" }).format(new Date(ends));
+    out.push({
+      key: "plan-ending",
+      subject: `API-Football plan ends ${left < 1 ? "within a day" : days === 1 ? "in 1 day" : `in ${days} days`} (${when})`,
+      detail: `The current ${r.plan?.plan ?? ""} period ends on ${when}. If it is not renewed by then, the site drops to the free plan's 100 requests a day and live scores stop, as they did from 1 to 6 December. Renew it, or switch on automatic renewal, at dashboard.api-football.com. If automatic renewal is already on, ignore this.`.replace("  ", " "),
+      everyHours: 24,
+    });
+  }
 
   if (!r.databaseUp) {
     out.push({

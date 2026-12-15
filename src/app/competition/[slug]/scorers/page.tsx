@@ -47,8 +47,9 @@ export default async function CompetitionScorersPage({ params }: { params: Promi
   if (!data) notFound();
   const { comp, scorers, assists, standings } = data;
   const scope = recordScope(comp.type);
-  const summary = statsSummary(comp.name, seasonLabel(comp), scorers, assists, standings, scope);
-  const records = hasTeamRecords(comp.type) ? teamRecords(standings, scope) : [];
+  const withRecords = hasTeamRecords(comp.type);
+  const summary = statsSummary(comp.name, seasonLabel(comp), scorers, assists, withRecords ? standings : [], scope);
+  const records = withRecords ? teamRecords(standings, scope) : [];
 
   return (
     <CompetitionLayout slug={slug} active="scorers">

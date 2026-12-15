@@ -29,7 +29,7 @@ const COPY: Record<CompetitionTab, { title: Copy; description: Copy }> = {
   // the competition's stats page; the URL stays /scorers.
   scorers: {
     // Tournaments (World Cup, Nations League) play groups then knockouts: no team records there.
-    title: (n, season, comp) => `${n} stats ${season}: top scorers, assists & ${comp.type === "international" ? "goals" : "team records"}`,
+    title: (n, season, comp) => comp.type === "international" ? `${n} stats ${season}: top scorers & assists` : `${n} stats ${season}: top scorers, assists & team records`,
     description: (n, season, comp) =>
       `${n} stats for ${season}: top scorers, assists, goals plus assists${comp.type === "international" ? "" : " and team records"}, updated after every match.`,
   },

@@ -54,9 +54,13 @@ export function teamRecords(rows: Standing[], scope: RecordScope = "season"): Te
   // A domestic league split into conferences (MLS: East and West) plays one
   // schedule, so its records span both; cup and tournament groups do not.
   if (scope !== "season" && new Set(rows.map((r) => r.groupLabel ?? "")).size > 1) return [];
-  // Ties go to the better-placed team; across conferences, by points, then
-  // goal difference, then goals scored (positions restart per conference).
-  const list = teams(rows).sort((a, b) => b.points - a.points || b.gd - a.gd || b.gf - a.gf || a.position - b.position);
+  // Ties go to the team placed higher (the league's own tie-breaks, e.g. head
+  // to head in La Liga); across conferences, where positions restart, by
+  // points, then goal difference, then goals scored.
+  const split = new Set(rows.map((r) => r.groupLabel ?? "")).size > 1;
+  const list = teams(rows).sort((a, b) =>
+    split ? b.points - a.points || b.gd - a.gd || b.gf - a.gf || a.position - b.position : a.position - b.position,
+  );
   if (list.length < 4) return [];
   const maxPlayed = Math.max(...list.map((r) => r.played));
   if (maxPlayed < RECORDS_MIN_PLAYED) return [];

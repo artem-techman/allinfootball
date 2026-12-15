@@ -241,12 +241,33 @@ export interface Coach {
 
 export interface PlayerStatLine {
   appearances?: number;
+  /** Matches started (the rest were from the bench). */
+  starts?: number;
   minutes?: number;
   goals?: number;
   assists?: number;
   yellow?: number;
   red?: number;
   rating?: number;
+  shots?: number;
+  shotsOnTarget?: number;
+  keyPasses?: number;
+  penaltyGoals?: number;
+  /** Goalkeepers: goals let in while on the pitch. */
+  conceded?: number;
+  /** Goalkeepers: saves. */
+  saves?: number;
+}
+
+/** One competition the player has played in this season (club or national team). */
+export interface PlayerCompetitionLine {
+  competition: string;
+  leagueId?: number;
+  team: string;
+  teamId?: number;
+  /** A national-team line (World Cup, Nations League, friendlies). */
+  national: boolean;
+  stats: PlayerStatLine;
 }
 
 export interface PlayerProfile {
@@ -263,7 +284,18 @@ export interface PlayerProfile {
   season?: number;
   /** Display form of `season`: "2026/27", or "2026" for calendar-year leagues. */
   seasonLabel?: string;
+  /** Club season totals (every club competition, no national-team games). */
   stats: PlayerStatLine;
+  /** The same season split by competition, busiest first. */
+  competitions?: PlayerCompetitionLine[];
+  /** Full name as registered ("David Raya Martín"), when it differs from the display name. */
+  fullName?: string;
+  /** ISO date, "1995-09-15". */
+  birthDate?: string;
+  /** "Barcelona, Spain". */
+  birthPlace?: string;
+  /** Shirt number at the club. */
+  number?: number;
 }
 
 /** A player reported missing (or doubtful) for a fixture: injury, suspension, illness. */

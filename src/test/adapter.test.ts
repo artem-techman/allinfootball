@@ -525,6 +525,42 @@ describe("mapPlayerProfile (a player's club season)", () => {
     const unrated = { ...raw, statistics: [raw.statistics[3]] };
     expect(mapPlayerProfile(unrated).stats.rating).toBeUndefined();
   });
+
+  it("keeps a goalkeeper's saves and goals conceded, birth details, units and the split by competition", () => {
+    const keeper = mapPlayerProfile({
+      player: {
+        id: 19465,
+        name: "D. Raya",
+        firstname: "David",
+        lastname: "Raya Martín",
+        age: 31,
+        birth: { date: "1995-09-15", place: "Barcelona", country: "Spain" },
+        nationality: "Spain",
+        height: "183",
+        weight: "80 kg",
+      },
+      statistics: [
+        { team: { id: 42, name: "Arsenal" }, league: { id: 39, name: "Premier League", season: 2026 }, games: { appearences: 15, lineups: 15, minutes: 1350, number: 22, position: "Goalkeeper", rating: "7.1" }, goals: { total: 0, conceded: 12, assists: 0, saves: 40 } },
+        { team: { id: 42, name: "Arsenal" }, league: { id: 2, name: "UEFA Champions League", season: 2026 }, games: { appearences: 6, lineups: 6, minutes: 540, number: 22, position: "Goalkeeper", rating: "7.3" }, goals: { total: 0, conceded: 6, assists: null, saves: 14 } },
+        { team: { id: 9, name: "Spain" }, league: { id: 5, name: "UEFA Nations League", season: 2026 }, games: { appearences: 2, lineups: 2, minutes: 180, position: "Goalkeeper" }, goals: { conceded: 1, saves: 5 } },
+      ],
+    });
+    expect(keeper.displayName).toBe("David Raya");
+    expect(keeper.fullName).toBe("David Raya Martín");
+    expect(keeper.birthDate).toBe("1995-09-15");
+    expect(keeper.birthPlace).toBe("Barcelona, Spain");
+    expect(keeper.number).toBe(22);
+    expect(keeper.height).toBe("183 cm");
+    expect(keeper.weight).toBe("80 kg");
+    // Club season only: the Nations League games stay out of the totals …
+    expect(keeper.stats).toMatchObject({ appearances: 21, starts: 21, conceded: 18, saves: 54 });
+    // … but are listed in the split, flagged as national-team games.
+    expect(keeper.competitions?.map((c) => [c.competition, c.stats.saves, c.national])).toEqual([
+      ["Premier League", 40, false],
+      ["UEFA Champions League", 14, false],
+      ["UEFA Nations League", 5, true],
+    ]);
+  });
 });
 
 describe("timeout cool-down (a slow provider is not hammered)", () => {

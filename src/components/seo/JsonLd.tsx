@@ -174,6 +174,9 @@ export function person(profile: PlayerProfile, slug: string): Record<string, unk
     ...(profile.player.nationality ? { nationality: { "@type": "Country", name: profile.player.nationality } } : {}),
     ...(profile.teamName ? { affiliation: { "@type": "SportsTeam", name: profile.teamName } } : {}),
     ...(profile.player.position ? { jobTitle: `Professional footballer (${profile.player.position})` } : { jobTitle: "Professional footballer" }),
+    ...(profile.birthDate ? { birthDate: profile.birthDate } : {}),
+    ...(profile.birthPlace ? { birthPlace: { "@type": "Place", name: profile.birthPlace } } : {}),
+    ...(profile.height && /^\d+ cm$/.test(profile.height) ? { height: { "@type": "QuantitativeValue", value: Number.parseInt(profile.height, 10), unitCode: "CMT" } } : {}),
   };
 }
 

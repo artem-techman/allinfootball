@@ -8,6 +8,7 @@ import {
   isInScope,
 } from "@/lib/constants/competitions";
 import { entitySlug } from "@/lib/utils/slug";
+import { withUnit } from "@/lib/utils/units";
 import { mapStatus } from "./statusMap";
 import { seasonIsOver } from "@/lib/season";
 import { decodeName } from "@/lib/utils/names";
@@ -25,6 +26,7 @@ import type {
   Odds,
   Player,
   PlayerProfile,
+  PlayerStatLine,
   Season,
   Standing,
   Team,
@@ -1001,15 +1003,66 @@ const NATIONAL_LEAGUE_IDS = new Set([
 ]);
 
 interface RawPlayerEnvelope {
-  player: { id: number; name: string; firstname?: string; lastname?: string; age?: number; nationality?: string; height?: string; weight?: string; photo?: string };
-  statistics: {
-    team?: { id: number; name: string };
-    league?: { id?: number | null; name?: string | null; season?: number | null };
-    games?: { appearences?: number | null; minutes?: number | null; position?: string | null; rating?: string | null };
-    goals?: { total?: number | null; assists?: number | null };
-    cards?: { yellow?: number | null; red?: number | null };
-  }[];
+  player: {
+    id: number;
+    name: string;
+    firstname?: string;
+    lastname?: string;
+    age?: number;
+    birth?: { date?: string | null; place?: string | null; country?: string | null };
+    nationality?: string;
+    height?: string;
+    weight?: string;
+    photo?: string;
+  };
+  statistics: RawPlayerStatLine[];
 }
+
+interface RawPlayerStatLine {
+  team?: { id: number; name: string };
+  league?: { id?: number | null; name?: string | null; season?: number | null };
+  games?: {
+    appearences?: number | null;
+    lineups?: number | null;
+    minutes?: number | null;
+    number?: number | null;
+    position?: string | null;
+    rating?: string | null;
+  };
+  shots?: { total?: number | null; on?: number | null };
+  goals?: { total?: number | null; conceded?: number | null; assists?: number | null; saves?: number | null };
+  passes?: { key?: number | null };
+  penalty?: { scored?: number | null };
+  cards?: { yellow?: number | null; red?: number | null };
+}
+
+/** Sum one or more provider stat lines into ours. Zero appearances read as "none". */
+function statLine(lines: RawPlayerStatLine[]): PlayerStatLine {
+  const sum = (sel: (s: RawPlayerStatLine) => number | null | undefined) => lines.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
+  // A competition with no rating arrives as null, and Number(null) is 0: those
+  // zeros dragged averages down to "1.58". Rated lines only, weighted by games.
+  const rated = lines
+    .map((s) => ({ rating: Number(s.games?.rating), games: s.games?.appearences || 1 }))
+    .filter((r) => Number.isFinite(r.rating) && r.rating > 0);
+  const ratedGames = rated.reduce((acc, r) => acc + r.games, 0);
+  return {
+    appearances: sum((s) => s.games?.appearences) || undefined,
+    starts: sum((s) => s.games?.lineups),
+    minutes: sum((s) => s.games?.minutes) || undefined,
+    goals: sum((s) => s.goals?.total),
+    assists: sum((s) => s.goals?.assists),
+    yellow: sum((s) => s.cards?.yellow),
+    red: sum((s) => s.cards?.red),
+    rating: ratedGames ? rated.reduce((acc, r) => acc + r.rating * r.games, 0) / ratedGames : undefined,
+    shots: sum((s) => s.shots?.total),
+    shotsOnTarget: sum((s) => s.shots?.on),
+    keyPasses: sum((s) => s.passes?.key),
+    penaltyGoals: sum((s) => s.penalty?.scored),
+    conceded: sum((s) => s.goals?.conceded),
+    saves: sum((s) => s.goals?.saves),
+  };
+}
+
 
 /**
  * The provider abbreviates most names ("B. Saka", "E. Haaland"), but fans search
@@ -1029,7 +1082,7 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
   // The provider's first entry is often the national team (Isak showed as
   // "Sweden"). The club is the entry in a club competition with the most
   // appearances; fall back to the busiest entry of any kind.
-  const apps = (s: RawPlayerEnvelope["statistics"][number]) => s.games?.appearences ?? 0;
+  const apps = (s: RawPlayerStatLine) => s.games?.appearences ?? 0;
   const byApps = [...stats].sort((a, b) => apps(b) - apps(a));
   const main =
     byApps.find((s) => s.league?.id != null && CLUB_LEAGUE_IDS.has(s.league.id)) ??
@@ -1040,20 +1093,17 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
   // Summing every line put World Cup games into "2026/27" club stats (audit
   // 2026-11-28, BUG-10). A national side is a line in a national-team
   // competition, or one whose team is named after the player's country.
-  const national = (s: RawPlayerEnvelope["statistics"][number]) =>
+  const national = (s: RawPlayerStatLine) =>
     NATIONAL_LEAGUE_IDS.has(s.league?.id ?? -1) ||
     NATIONAL_LEAGUE_NAME.test(s.league?.name ?? "") ||
     (raw.player.nationality != null && s.team?.name === raw.player.nationality);
   const clubLines = stats.filter((s) => !national(s));
   const own = clubLines.length ? clubLines : stats;
-  const sum = (sel: (s: RawPlayerEnvelope["statistics"][number]) => number | null | undefined) =>
-    own.reduce((acc, s) => acc + (sel(s) ?? 0), 0);
-  // A competition with no rating arrives as null, and Number(null) is 0: those
-  // zeros dragged averages down to "1.58". Rated lines only, weighted by games.
-  const rated = own
-    .map((s) => ({ rating: Number(s.games?.rating), games: apps(s) || 1 }))
-    .filter((r) => Number.isFinite(r.rating) && r.rating > 0);
-  const ratedGames = rated.reduce((acc, r) => acc + r.games, 0);
+  const displayName = playerDisplayName(decodeName(raw.player.name) ?? raw.player.name, decodeName(raw.player.firstname));
+  const fullName = [decodeName(raw.player.firstname), decodeName(raw.player.lastname)].filter(Boolean).join(" ").trim();
+  const birth = raw.player.birth;
+  const birthPlace = [birth?.place, birth?.country && birth.country !== birth.place ? birth.country : null].filter(Boolean).join(", ");
+  const number = main?.games?.number ?? undefined;
   return {
     player: {
       id: raw.player.id,
@@ -1063,11 +1113,15 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
       nationality: raw.player.nationality,
       teamId: main?.team?.id,
     },
-    displayName: playerDisplayName(decodeName(raw.player.name) ?? raw.player.name, decodeName(raw.player.firstname)),
+    displayName,
+    ...(fullName && fullName !== displayName ? { fullName } : {}),
+    ...(birth?.date && /^\d{4}-\d{2}-\d{2}$/.test(birth.date) ? { birthDate: birth.date } : {}),
+    ...(birthPlace ? { birthPlace } : {}),
+    ...(number != null && number > 0 ? { number } : {}),
     photo: raw.player.photo,
     age: raw.player.age,
-    height: raw.player.height,
-    weight: raw.player.weight,
+    height: withUnit(raw.player.height, "cm"),
+    weight: withUnit(raw.player.weight, "kg"),
     teamName: main?.team?.name,
     teamId: main?.team?.id,
     season: main?.league?.season ?? undefined,
@@ -1078,15 +1132,17 @@ export function mapPlayerProfile(raw: RawPlayerEnvelope): PlayerProfile {
         : main.league.id === 253
           ? String(main.league.season)
           : `${main.league.season}/${String((main.league.season + 1) % 100).padStart(2, "0")}`,
-    stats: {
-      appearances: sum((s) => s.games?.appearences) || undefined,
-      minutes: sum((s) => s.games?.minutes) || undefined,
-      goals: sum((s) => s.goals?.total),
-      assists: sum((s) => s.goals?.assists),
-      yellow: sum((s) => s.cards?.yellow),
-      red: sum((s) => s.cards?.red),
-      rating: ratedGames ? rated.reduce((acc, r) => acc + r.rating * r.games, 0) / ratedGames : undefined,
-    },
+    stats: statLine(own),
+    competitions: byApps
+      .filter((s) => apps(s) > 0 && s.league?.name && s.team?.name)
+      .map((s) => ({
+        competition: s.league!.name!,
+        ...(s.league?.id != null ? { leagueId: s.league.id } : {}),
+        team: s.team!.name,
+        teamId: s.team!.id,
+        national: national(s),
+        stats: statLine([s]),
+      })),
   };
 }
 

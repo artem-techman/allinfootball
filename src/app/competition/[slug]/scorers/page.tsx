@@ -9,7 +9,7 @@ import { provider } from "@/lib/providers";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { currentSeasonYear } from "@/lib/season";
 import { competitionTabMetadata, seasonLabel } from "@/lib/seo/competition";
-import { statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
+import { recordScope, statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
 import { entitySlug } from "@/lib/utils/slug";
 
 export const dynamic = "force-dynamic";
@@ -44,7 +44,8 @@ export default async function CompetitionScorersPage({ params }: { params: Promi
   const data = await loadStats(slug);
   if (!data) notFound();
   const { comp, scorers, assists, standings } = data;
-  const summary = statsSummary(comp.name, seasonLabel(comp), scorers, assists, standings);
+  const scope = recordScope(comp.type);
+  const summary = statsSummary(comp.name, seasonLabel(comp), scorers, assists, standings, scope);
   const records = teamRecords(standings);
 
   return (
@@ -53,7 +54,7 @@ export default async function CompetitionScorersPage({ params }: { params: Promi
         {summary && <p className="px-1 text-body leading-relaxed text-text-secondary">{summary}</p>}
         {records.length > 0 && (
           <section className="rounded-card border border-hairline bg-card p-card">
-            <h2 className="mb-3 text-cardtitle text-text-primary">Team records</h2>
+            <h2 className="mb-3 text-cardtitle text-text-primary">{scope === "season" ? "Team records" : "League phase records"}</h2>
             <dl className="grid grid-cols-1 gap-3 sm:grid-cols-2">
               {records.map((r) => (
                 <div key={r.label} className="rounded-tile border border-hairline bg-card-2 p-3">

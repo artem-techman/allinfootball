@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
+import { recordScope, statsDescription, statsSummary, teamRecords } from "@/lib/seo/competitionStats";
 import type { Standing, TopScorer } from "@/lib/providers/types";
 
 const scorer = (playerId: number, name: string, team: string, goals: number, assists: number): TopScorer =>
@@ -65,4 +65,36 @@ describe("competition stats page", () => {
       "Serie A stats for 2026/27: top scorers, assists, goals plus assists and team records, updated after every match.",
     );
   });
+
+  it("gives no records for group tables or before three matches, and leaves out records nobody holds", () => {
+    const grouped = table.map((r, i) => ({ ...r, groupLabel: i < 2 ? "Group A" : "Group B" }));
+    expect(teamRecords(grouped)).toEqual([]);
+    expect(teamRecords(table.map((r) => ({ ...r, played: 2 })))).toEqual([]);
+    const goalless = table.map((r) => ({ ...r, played: 3, won: 0, drawn: 3, gf: 0, ga: 0, gd: 0 }));
+    expect(teamRecords(goalless)).toEqual([{ label: "Fewest goals conceded", teamId: 1, teamName: "Arsenal", value: "0 in 3 matches" }]);
+  });
+
+  it("does not give 'fewest conceded' to a team that has played less", () => {
+    const rows = [...table.slice(0, 3), row(4, "Lille", 4, { played: 3, won: 1, gf: 5, ga: 0, gd: 5 })];
+    expect(teamRecords(rows).find((r) => r.label === "Fewest goals conceded")?.teamName).toBe("Inter");
+  });
+
+  it("says a cup's records cover the league phase", () => {
+    expect(recordScope("cup")).toBe("league phase");
+    expect(recordScope("league")).toBe("season");
+    expect(statsSummary("UEFA Europa League", "2026/27", [], [], table, "league phase")).toBe(
+      "Best attack in the league phase: Bayern, 22 in 6 matches. Best defence in the league phase: Inter, 2 goals conceded in 6 matches.",
+    );
+  });
+
+  it("names no leaders when too many are level, and writes the description in proper case", () => {
+    const crowd = [1, 2, 3, 4, 5].map((i) => scorer(i, `P${i}`, "T", 1, 0));
+    expect(statsSummary("UEFA Nations League", "2026/27", crowd, [], [])).toBe("");
+    expect(statsDescription("MLS", "2026", [], [scorer(3, "B. Saka", "Arsenal", 0, 5)])).toBe(
+      "Most assists: B. Saka (5). MLS stats for 2026: top scorers, assists, goals plus assists and team records, updated after every match.",
+    );
+    const pair = [scorer(1, "A", "X", 4, 0), scorer(2, "B", "Y", 4, 0)];
+    expect(statsDescription("Serie A", "2026/27", pair, [])).toMatch(/^Top scorers: A and B \(4\)\./);
+  });
 });
+

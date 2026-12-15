@@ -27,35 +27,58 @@ function teams(rows: Standing[]): Standing[] {
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
-/**
- * Best attack, best defence, most wins and best goal difference. Ties go to
- * the team placed higher in the table. Empty until at least four teams have
- * played (a new season would otherwise crown whoever played first).
- */
-export function teamRecords(rows: Standing[]): TeamRecord[] {
-  const list = teams(rows).sort((a, b) => a.position - b.position);
-  if (list.length < 4) return [];
-  const best = (score: (r: Standing) => number) => list.reduce((top, r) => (score(r) > score(top) ? r : top), list[0]);
-  const attack = best((r) => r.gf);
-  const defence = best((r) => -r.ga);
-  const wins = best((r) => r.won);
-  const gd = best((r) => r.gd);
-  const games = (r: Standing) => plural(r.played, "match", "matches");
-  return [
-    { label: "Most goals scored", teamId: attack.teamId, teamName: attack.team!.name, value: `${attack.gf} in ${games(attack)}` },
-    { label: "Fewest goals conceded", teamId: defence.teamId, teamName: defence.team!.name, value: `${defence.ga} in ${games(defence)}` },
-    { label: "Most wins", teamId: wins.teamId, teamName: wins.team!.name, value: `${wins.won} of ${wins.played}` },
-    { label: "Best goal difference", teamId: gd.teamId, teamName: gd.team!.name, value: `${gd.gd > 0 ? "+" : ""}${gd.gd}` },
-  ];
+/** Where team records come from: a league's whole season, or a cup's league phase. */
+export type RecordScope = "season" | "league phase";
+
+/** The scope a competition's table covers: domestic leagues are their whole season. */
+export function recordScope(type: "league" | "cup" | "international"): RecordScope {
+  return type === "league" ? "season" : "league phase";
 }
 
-/** Leaders by a metric; several players when they are level. */
+/** Fewer matches than this in the table and records would crown whoever played first. */
+const RECORDS_MIN_PLAYED = 3;
+
+/**
+ * Best attack, best defence, most wins and best goal difference, from ONE
+ * table. Group tables (World Cup, Nations League) give none: positions restart
+ * in every group and groups play different numbers of matches, so "best" across
+ * them means little, and they leave out the knockout rounds. Ties go to the team
+ * placed higher. A record nobody has yet (no wins, no positive goal difference)
+ * is left out. Empty until teams have played RECORDS_MIN_PLAYED matches.
+ */
+export function teamRecords(rows: Standing[]): TeamRecord[] {
+  if (new Set(rows.map((r) => r.groupLabel ?? "")).size > 1) return [];
+  const list = teams(rows).sort((a, b) => a.position - b.position);
+  if (list.length < 4) return [];
+  const maxPlayed = Math.max(...list.map((r) => r.played));
+  if (maxPlayed < RECORDS_MIN_PLAYED) return [];
+  // A team with a game in hand would win "fewest conceded" by playing less.
+  const full = list.filter((r) => r.played >= maxPlayed - 1);
+  const best = (pool: Standing[], score: (r: Standing) => number) => pool.reduce((top, r) => (score(r) > score(top) ? r : top), pool[0]);
+  const attack = best(list, (r) => r.gf);
+  const defence = best(full, (r) => -r.ga);
+  const wins = best(list, (r) => r.won);
+  const gd = best(list, (r) => r.gd);
+  const games = (r: Standing) => plural(r.played, "match", "matches");
+  const out: TeamRecord[] = [];
+  if (attack.gf > 0) out.push({ label: "Most goals scored", teamId: attack.teamId, teamName: attack.team!.name, value: `${attack.gf} in ${games(attack)}` });
+  out.push({ label: "Fewest goals conceded", teamId: defence.teamId, teamName: defence.team!.name, value: `${defence.ga} in ${games(defence)}` });
+  if (wins.won > 0) out.push({ label: "Most wins", teamId: wins.teamId, teamName: wins.team!.name, value: `${wins.won} of ${wins.played}` });
+  if (gd.gd > 0) out.push({ label: "Best goal difference", teamId: gd.teamId, teamName: gd.team!.name, value: `+${gd.gd}` });
+  return out;
+}
+
+/** Most players we name as joint leaders; beyond this the provider's short lists may hide more who are level. */
+const MAX_JOINT_LEADERS = 4;
+
+/** Leaders by a metric; several players when they are level, none when too many are. */
 function leaders(rows: TopScorer[], metric: (r: TopScorer) => number): { names: string[]; value: number } | undefined {
   const named = rows.filter((r) => r.player?.name);
   if (!named.length) return undefined;
   const value = Math.max(...named.map(metric));
   if (value <= 0) return undefined;
   const names = named.filter((r) => metric(r) === value).map((r) => `${r.player!.name}${r.team?.name ? ` (${r.team.name})` : ""}`);
+  if (names.length > MAX_JOINT_LEADERS) return undefined;
   return { names, value };
 }
 
@@ -66,12 +89,13 @@ const joinNames = (names: string[]) =>
       : `${names.slice(0, -1).join(", ")} and ${names[names.length - 1]}`
     : `${names.slice(0, 2).join(", ")} and ${names.length - 2} others`;
 
-/** Every player in either list, with goals and assists merged. */
+/** Every player in either list, with goals and assists merged (the named copy wins). */
 function merged(scorers: TopScorer[], assists: TopScorer[]): TopScorer[] {
   const byId = new Map<number, TopScorer>();
   for (const r of [...scorers, ...assists]) {
     const prev = byId.get(r.playerId);
-    byId.set(r.playerId, prev ? { ...prev, goals: Math.max(prev.goals, r.goals), assists: Math.max(prev.assists, r.assists) } : r);
+    const base = prev && (prev.player?.name || !r.player?.name) ? prev : r;
+    byId.set(r.playerId, prev ? { ...base, goals: Math.max(prev.goals, r.goals), assists: Math.max(prev.assists, r.assists) } : r);
   }
   return [...byId.values()];
 }
@@ -81,7 +105,14 @@ function merged(scorers: TopScorer[], assists: TopScorer[]): TopScorer[] {
  * with 9 goals. Most assists: … (5). Best attack: Arsenal, 20 goals in 6 matches."
  * Each sentence appears only when its data exists; "" when there is nothing.
  */
-export function statsSummary(competitionName: string, season: string, scorers: TopScorer[], assists: TopScorer[], standings: Standing[]): string {
+export function statsSummary(
+  competitionName: string,
+  season: string,
+  scorers: TopScorer[],
+  assists: TopScorer[],
+  standings: Standing[],
+  scope: RecordScope = "season",
+): string {
   const all = merged(scorers, assists);
   const goals = leaders(all, (r) => r.goals);
   const helpers = leaders(all, (r) => r.assists);
@@ -101,8 +132,9 @@ export function statsSummary(competitionName: string, season: string, scorers: T
   const records = teamRecords(standings);
   const attack = records.find((r) => r.label === "Most goals scored");
   const defence = records.find((r) => r.label === "Fewest goals conceded");
-  if (attack) out.push(`Best attack: ${attack.teamName}, ${attack.value}.`);
-  if (defence) out.push(`Best defence: ${defence.teamName}, ${defence.value.replace(/^(\d+) in/, (_, n) => `${plural(Number(n), "goal")} conceded in`)}.`);
+  const phase = scope === "league phase" ? " in the league phase" : "";
+  if (attack) out.push(`Best attack${phase}: ${attack.teamName}, ${attack.value}.`);
+  if (defence) out.push(`Best defence${phase}: ${defence.teamName}, ${defence.value.replace(/^(\d+) in/, (_, n) => `${plural(Number(n), "goal")} conceded in`)}.`);
   return out.join(" ");
 }
 
@@ -111,10 +143,13 @@ export function statsDescription(competitionName: string, season: string, scorer
   const all = merged(scorers, assists);
   const goals = leaders(all, (r) => r.goals);
   const helpers = leaders(all, (r) => r.assists);
+  const bare = (names: string[]) => joinNames(names.map((n) => n.replace(/ \(.*\)$/, "")));
   const lead = [
-    goals ? `Top scorer: ${joinNames(goals.names.map((n) => n.replace(/ \(.*\)$/, "")))} (${goals.value})` : null,
-    helpers ? `most assists: ${joinNames(helpers.names.map((n) => n.replace(/ \(.*\)$/, "")))} (${helpers.value})` : null,
-  ].filter(Boolean);
+    goals ? `${goals.names.length > 1 ? "top scorers" : "top scorer"}: ${bare(goals.names)} (${goals.value})` : null,
+    helpers ? `most assists: ${bare(helpers.names)} (${helpers.value})` : null,
+  ].filter((x): x is string => Boolean(x));
   const tail = `${competitionName} stats for ${season}: top scorers, assists, goals plus assists and team records, updated after every match.`;
-  return lead.length ? `${lead.join(", ")}. ${tail}` : tail;
+  if (!lead.length) return tail;
+  const first = lead.join(", ");
+  return `${first[0].toUpperCase()}${first.slice(1)}. ${tail}`;
 }

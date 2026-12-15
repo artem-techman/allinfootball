@@ -226,3 +226,34 @@ export async function archivedIds(ids: number[]): Promise<Set<number>> {
   }
   return out;
 }
+
+/**
+ * Who started each of these archived matches: fixture id → starting player ids
+ * (both teams). One query that pulls only the ids out of the saved line-ups.
+ * Used to count a goalkeeper's clean sheets without a provider request.
+ */
+export async function startersByMatch(ids: number[]): Promise<Map<number, Set<number>>> {
+  const out = new Map<number, Set<number>>();
+  if (!ids.length) return out;
+  const sql = await readyDb();
+  if (!sql) return out;
+  try {
+    const rows = (await withTimeout(
+      // Rows written 25–31 Oct 2026 hold the bundle as a jsonb string (see
+      // asJson in lastGood.ts): unwrap those before reading the line-ups.
+      sql`select id, jsonb_path_query_array(
+            (case when jsonb_typeof(details) = 'string' then (details #>> '{}')::jsonb else details end)->'lineups',
+            '$[*].starters[*].playerId') as starters
+          from match_archive where id = any(${ids})` as unknown as Promise<{ id: string | number; starters: unknown }[]>,
+      REQUEST_TIMEOUT_MS,
+      [],
+    )) as { id: string | number; starters: unknown }[];
+    for (const r of rows) {
+      const list = asJson(r.starters);
+      if (Array.isArray(list) && list.length) out.set(Number(r.id), new Set(list.map(Number)));
+    }
+  } catch {
+    /* treat as none saved */
+  }
+  return out;
+}

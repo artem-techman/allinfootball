@@ -13,3 +13,14 @@ export function decodeName(name: string | null | undefined): string | undefined 
   // Twice: a doubly escaped name needs "&amp;apos;" → "&apos;" → "'".
   return once(once(name));
 }
+
+/** Competition names used without "the" in English: "in La Liga", "top of Serie A", "in MLS". */
+const NO_ARTICLE = /^(La ?Liga|Serie A|Bundesliga|Ligue 1|MLS|Major League Soccer|Eredivisie|Primeira Liga)\b/i;
+
+/**
+ * A competition name as it reads inside a sentence: "the Premier League",
+ * "the UEFA Champions League", but "La Liga", "Serie A", "MLS". Pure.
+ */
+export function competitionRef(name: string): string {
+  return NO_ARTICLE.test(name.trim()) ? name : `the ${name}`;
+}

@@ -1,5 +1,16 @@
 import { describe, expect, it } from "vitest";
-import { playerIndexable, playerMatchLog, playerSummary, tableSummary, teamSummary, teamTabHasContent } from "@/lib/seo/entityCopy";
+import {
+  keeperRecord,
+  playerDescription,
+  playerFacts,
+  playerIndexable,
+  playerMatchLog,
+  playerSummary,
+  playerTitle,
+  tableSummary,
+  teamSummary,
+  teamTabHasContent,
+} from "@/lib/seo/entityCopy";
 import type { Lineup, Match, MatchEvent, PlayerProfile, Standing } from "@/lib/providers/types";
 
 const profile = (over: Partial<PlayerProfile> = {}): PlayerProfile => ({
@@ -189,5 +200,84 @@ describe("search queries (UX-05)", async () => {
     expect(parseQuery("real madrid vs barcelona").versus).toEqual(["real madrid", "barcelona"]);
     expect(parseQuery("Juventus v Napoli").versus).toEqual(["Juventus", "Napoli"]);
     expect(parseQuery("table").intent).toBeUndefined(); // an intent word alone is just a word
+  });
+});
+
+describe("goalkeeper pages", () => {
+  const raya = profile({
+    player: { id: 19465, slug: "david-raya-19465", name: "David Raya", position: "Goalkeeper", nationality: "Spain" },
+    displayName: "David Raya",
+    age: 31,
+    teamName: "Arsenal",
+    teamId: 42,
+    birthDate: "1995-09-15",
+    birthPlace: "Barcelona, Spain",
+    number: 22,
+    height: "183",
+    stats: { appearances: 21, minutes: 1874, goals: 0, assists: 0, yellow: 1, saves: 54, conceded: 18 },
+  });
+  const m = (id: number, home: number, away: number, hs: number, as: number, comp = "Premier League") =>
+    ({ id, slug: `m-${id}`, homeTeamId: home, awayTeamId: away, homeScore: hs, awayScore: as, status: "finished", kickoffUtc: "2026-10-01T15:00:00Z", competition: { name: comp } }) as unknown as Match;
+
+  it("counts clean sheets only in matches the keeper started, from the right side", () => {
+    const matches = [
+      m(1, 42, 7, 2, 0), // home, nothing conceded: clean sheet
+      m(2, 7, 42, 0, 1, "UEFA Champions League"), // away, nothing conceded: clean sheet
+      m(3, 42, 7, 1, 1), // conceded
+      m(4, 42, 7, 3, 0), // clean sheet, but the keeper was on the bench
+      m(5, 42, 7, 1, 0), // no saved line-up: left out
+    ];
+    const starters = new Map([
+      [1, new Set([19465])],
+      [2, new Set([19465])],
+      [3, new Set([19465])],
+      [4, new Set([1])],
+    ]);
+    expect(keeperRecord(19465, 42, matches, starters)).toEqual({
+      starts: 3,
+      cleanSheets: 2,
+      competitions: ["Premier League", "UEFA Champions League"],
+    });
+  });
+
+  it("writes a keeper's title, description and summary around saves and clean sheets", () => {
+    const keeper = { starts: 20, cleanSheets: 9, competitions: ["Premier League", "UEFA Champions League"] };
+    expect(playerTitle(raya)).toBe("David Raya: Arsenal goalkeeper stats 2026/27, clean sheets, saves & age");
+    expect(playerDescription(raya, keeper)).toBe(
+      "David Raya, 31, Spain: 21 appearances, 9 clean sheets, 54 saves and 18 conceded for Arsenal in 2026/27. Match-by-match record, competitions and profile.",
+    );
+    expect(playerSummary(raya, keeper)).toBe(
+      "David Raya is a 31-year-old goalkeeper from Spain who plays for Arsenal. 2026/27 club season: 21 appearances, 1,874 minutes, 54 saves and 18 goals conceded, with 1 yellow card. David Raya has kept 9 clean sheets in 20 starts in the Premier League and the UEFA Champions League.",
+    );
+  });
+
+  it("names competitions the way English does ('in La Liga', 'the Premier League')", () => {
+    const keeper = { starts: 18, cleanSheets: 7, competitions: ["La Liga", "UEFA Champions League"] };
+    const oblak = { ...raya, displayName: "Jan Oblak", teamName: "Atletico Madrid", stats: { ...raya.stats, saves: undefined, conceded: undefined } };
+    expect(playerSummary(oblak, keeper)).toContain("Jan Oblak has kept 7 clean sheets in 18 starts in La Liga and the UEFA Champions League.");
+    // Saves and conceded unknown: say neither rather than "0".
+    expect(playerSummary(oblak, keeper)).toContain("21 appearances and 1,874 minutes, with 1 yellow card");
+    expect(playerDescription(oblak, keeper)).toBe(
+      "Jan Oblak, 31, Spain: 21 appearances and 7 clean sheets for Atletico Madrid in 2026/27. Match-by-match record, competitions and profile.",
+    );
+  });
+
+  it("keeps outfield titles about goals and assists", () => {
+    expect(playerTitle(profile())).toBe("Erling Haaland: Manchester City attacker stats 2026/27, goals, assists & age");
+    expect(playerDescription(profile())).toBe(
+      "Erling Haaland, 26, Norway: 13 appearances, 14 goals and 3 assists for Manchester City in 2026/27. Match-by-match record, competitions and profile.",
+    );
+  });
+
+  it("lists only the facts we know, with units", () => {
+    expect(playerFacts(raya)).toEqual([
+      { label: "Born", value: "15 September 1995 (age 31)" },
+      { label: "Place of birth", value: "Barcelona, Spain" },
+      { label: "Nationality", value: "Spain" },
+      { label: "Club", value: "Arsenal" },
+      { label: "Position", value: "Goalkeeper" },
+      { label: "Shirt number", value: "22" },
+      { label: "Height", value: "183 cm" },
+    ]);
   });
 });

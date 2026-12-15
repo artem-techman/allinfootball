@@ -9,8 +9,18 @@ import { JsonLd, person } from "@/components/seo/JsonLd";
 import type { Match, PlayerProfile } from "@/lib/providers/types";
 import { buildMetadata } from "@/lib/seo/metadata";
 import { cache } from "react";
-import { playerIndexable, playerMatchLog, playerSummary } from "@/lib/seo/entityCopy";
-import { readArchivedMatch } from "@/lib/db/matchStore";
+import {
+  isGoalkeeper,
+  keeperRecord,
+  playerDescription,
+  playerFacts,
+  playerIndexable,
+  playerMatchLog,
+  playerSummary,
+  playerTitle,
+  type KeeperRecord,
+} from "@/lib/seo/entityCopy";
+import { readArchivedMatch, startersByMatch } from "@/lib/db/matchStore";
 import { isCrawlerRequest } from "@/lib/providers/apiFootball";
 import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 
@@ -52,16 +62,42 @@ async function loadProfile(id: number): Promise<PlayerProfile | undefined> {
 /** One lookup per request: metadata and the page share it. */
 const profileOf = cache(loadProfile);
 
+/**
+ * A goalkeeper's clean sheets this season, from the saved fixture lists and the
+ * line-ups in the match archive: one database query, no provider request.
+ * Calendar-year leagues (MLS) start in January, the rest in July.
+ */
+async function loadKeeperRecord(profile: PlayerProfile): Promise<KeeperRecord | undefined> {
+  if (!isGoalkeeper(profile) || !profile.teamId || profile.season == null) return undefined;
+  const teamId = profile.teamId;
+  const calendarYear = profile.seasonLabel != null && !profile.seasonLabel.includes("/");
+  const from = Date.UTC(profile.season, calendarYear ? 0 : 6, 1);
+  const to = Date.UTC(profile.season + 1, calendarYear ? 0 : 6, 1);
+  const played = await provider.getTeamFixtures(teamId, { last: 80 }).catch(() => [] as Match[]);
+  const season = played.filter((m) => {
+    const t = Date.parse(m.kickoffUtc);
+    return t >= from && t < to && m.status === "finished";
+  });
+  if (!season.length) return undefined;
+  const starters = await startersByMatch(season.map((m) => m.id));
+  const record = keeperRecord(profile.player.id, teamId, season, starters);
+  return record.starts > 0 ? record : undefined;
+}
+
+const keeperOf = cache(async (id: number) => {
+  const profile = await profileOf(id);
+  return profile ? loadKeeperRecord(profile).catch(() => undefined) : undefined;
+});
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const id = idFromSlug(slug);
   const profile = id ? await profileOf(id) : undefined;
   if (!profile || !id) notFound(); // real 404 status (metadata is blocking)
-  const season = profile.seasonLabel ? ` ${profile.seasonLabel}` : "";
-  const name = profile.displayName ?? profile.player.name;
+  const keeper = await keeperOf(id);
   return buildMetadata({
-    title: `${name} stats${season}: goals, assists & profile`,
-    description: `${name}${profile.teamName ? ` (${profile.teamName})` : ""}: appearances, goals, assists, minutes and cards for the${season} season, plus position, age and nationality.`,
+    title: playerTitle(profile),
+    description: playerDescription(profile, keeper),
     path: `/player/${entitySlug(profile.player.name, id)}`,
     // A player with a few minutes and no goal or assist has nothing worth a
     // search result: such pages were 59% of the sitemap and the bulk of what
@@ -75,7 +111,7 @@ export default async function PlayerPage({ params }: { params: Promise<{ slug: s
   const id = idFromSlug(slug);
   if (!id) notFound();
 
-  const profile = await profileOf(id);
+  const [profile, keeper] = await Promise.all([profileOf(id), keeperOf(id)]);
   if (!profile) notFound();
   const canonical = entitySlug(profile.player.name, id);
   if (canonical !== slug) permanentRedirect(`/player/${canonical}`);
@@ -106,7 +142,14 @@ export default async function PlayerPage({ params }: { params: Promise<{ slug: s
   return (
     <AppShell>
       <JsonLd data={person(profile, canonical)} />
-      <PlayerProfileView profile={profile} teamLinkable={teamLinkable} summary={playerSummary(profile)} log={log} />
+      <PlayerProfileView
+        profile={profile}
+        teamLinkable={teamLinkable}
+        summary={playerSummary(profile, keeper)}
+        facts={playerFacts(profile)}
+        keeper={keeper}
+        log={log}
+      />
     </AppShell>
   );
 }

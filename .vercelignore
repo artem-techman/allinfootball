@@ -2,3 +2,4 @@
 docs/improvement-plan-*.md
 .env*
 !.env*.example
+reports/

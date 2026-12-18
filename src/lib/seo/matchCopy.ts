@@ -1,5 +1,6 @@
 import type { Injury, Match, MatchEvent, Standing } from "@/lib/providers/types";
 import { goalEvents } from "@/lib/utils/match";
+import { competitionRef } from "@/lib/utils/names";
 
 /**
  * Search-shaped copy for match pages. Pure (data in → strings out), unit tested.
@@ -20,6 +21,41 @@ const shortDate = (iso: string) => fmt(iso, { day: "numeric", month: "short", ye
 const longDate = (iso: string) => `${fmt(iso, { weekday: "long" })} ${fmt(iso, { day: "numeric", month: "long", year: "numeric" })}`; // "Tuesday 21 October 2026"
 const ukTime = (iso: string) => fmt(iso, { hour: "2-digit", minute: "2-digit", hour12: false }); // "20:00"
 const names = (m: Match) => ({ home: m.homeTeam?.name ?? "Home", away: m.awayTeam?.name ?? "Away" });
+/** " in the Premier League", " in La Liga", or "" when the competition is unknown. */
+const inComp = (comp: string) => (comp ? ` in ${competitionRef(comp)}` : "");
+
+/**
+ * Kick-off in the cities our readers come from, after the UK. Search Console
+ * and Analytics put the US, Nigeria, Kenya and South Africa among the top
+ * countries, and "kick off time" searches reach these pages.
+ */
+const KICKOFF_CITIES: [string, string][] = [
+  ["Lagos", "Africa/Lagos"],
+  ["Johannesburg", "Africa/Johannesburg"],
+  ["Nairobi", "Africa/Nairobi"],
+  ["New York", "America/New_York"],
+];
+
+/**
+ * "21:00 in Lagos, 22:00 in Johannesburg, 23:00 in Nairobi and 15:00 in New
+ * York". Cities on the same time are grouped. When the local date is not the
+ * UK date the weekday is added ("00:00 Sunday in Nairobi", "19:30 Saturday in
+ * New York"), since the sentence before gives the UK date.
+ */
+export function kickoffAround(iso: string): string {
+  const date = new Date(iso);
+  const at = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, hour: "2-digit", minute: "2-digit", hour12: false }).format(date);
+  const day = (tz: string) => new Intl.DateTimeFormat("en-GB", { timeZone: tz, weekday: "long" }).format(date);
+  const ukDay = day(UK);
+  const byTime = new Map<string, string[]>();
+  for (const [city, tz] of KICKOFF_CITIES) {
+    const local = day(tz);
+    const key = local === ukDay ? at(tz) : `${at(tz)} ${local}`;
+    byTime.set(key, [...(byTime.get(key) ?? []), city]);
+  }
+  const and = (xs: string[]) => (xs.length <= 1 ? xs.join("") : `${xs.slice(0, -1).join(", ")} and ${xs[xs.length - 1]}`);
+  return and([...byTime.entries()].map(([t, cities]) => `${t} in ${and(cities)}`));
+}
 const score = (m: Match) => `${m.homeScore ?? 0}–${m.awayScore ?? 0}`;
 const minute = (e: MatchEvent) => `${e.minute}${e.extraMinute ? `+${e.extraMinute}` : ""}'`;
 
@@ -87,11 +123,11 @@ export function seoMatchDescription(m: Match, events: MatchEvent[] = []): string
     }
     case "live":
     case "ht":
-      return `Follow ${home} vs ${away} live: score, goals, cards, lineups and stats as they happen in the ${comp}, updated every 30 seconds.`;
+      return `Follow ${home} vs ${away} live: score, goals, cards, lineups and stats as they happen${inComp(m.competition?.name ?? "")}, updated every 30 seconds.`;
     case "scheduled":
       return `${home} vs ${away}, ${comp}, ${longDate(m.kickoffUtc)} at ${ukTime(m.kickoffUtc)} UK time: preview, form, head-to-head, team news and confirmed lineups.`;
     default:
-      return `${home} vs ${away} in the ${comp}: fixture details, lineups, stats and head-to-head.`;
+      return `${home} vs ${away}${inComp(m.competition?.name ?? "")}: fixture details, lineups, stats and head-to-head.`;
   }
 }
 
@@ -123,7 +159,8 @@ export function previewText({ match: m, homeForm, awayForm, h2h, table, absences
   const round = m.round ? ` (${m.round})` : "";
   const where = m.venueName ? ` at ${m.venueName}${m.city ? `, ${m.city}` : ""}` : "";
   const out: string[] = [
-    `${home} host ${away} in the ${comp}${round} on ${longDate(m.kickoffUtc)}, kicking off at ${ukTime(m.kickoffUtc)} UK time${where}.`,
+    `${home} host ${away}${inComp(comp)}${round} on ${longDate(m.kickoffUtc)}, kicking off at ${ukTime(m.kickoffUtc)} UK time${where}.`,
+    `Kick-off is ${kickoffAround(m.kickoffUtc)}.`,
   ];
 
   const form = (list: Match[], id: number) => list.map((x) => resultFor(x, id)).filter(Boolean).slice(0, 5) as string[];
@@ -204,13 +241,13 @@ export function reportText(m: Match, events: MatchEvent[]): string[] {
   let lead: string;
   if (pens) {
     const winner = (m.homePenalty ?? 0) > (m.awayPenalty ?? 0) ? home : away;
-    lead = `${home} and ${away} drew ${h}–${a} after extra time in the ${comp}${where} on ${longDate(m.kickoffUtc)}, with ${winner} going through ${Math.max(m.homePenalty!, m.awayPenalty!)}–${Math.min(m.homePenalty!, m.awayPenalty!)} on penalties.`;
+    lead = `${home} and ${away} drew ${h}–${a} after extra time${inComp(comp)}${where} on ${longDate(m.kickoffUtc)}, with ${winner} going through ${Math.max(m.homePenalty!, m.awayPenalty!)}–${Math.min(m.homePenalty!, m.awayPenalty!)} on penalties.`;
   } else if (h === a) {
-    lead = `${home} and ${away} drew ${h}–${a}${aet ? " after extra time" : ""} in the ${comp}${where} on ${longDate(m.kickoffUtc)}.`;
+    lead = `${home} and ${away} drew ${h}–${a}${aet ? " after extra time" : ""}${inComp(comp)}${where} on ${longDate(m.kickoffUtc)}.`;
   } else {
     const [w, l, ws, ls] = h > a ? [home, away, h, a] : [away, home, a, h];
     const verb = ws - ls >= 3 ? "thrashed" : ws - ls === 1 ? "edged" : "beat";
-    lead = `${w} ${verb} ${l} ${ws}–${ls}${aet ? " after extra time" : ""} in the ${comp}${where} on ${longDate(m.kickoffUtc)}.`;
+    lead = `${w} ${verb} ${l} ${ws}–${ls}${aet ? " after extra time" : ""}${inComp(comp)}${where} on ${longDate(m.kickoffUtc)}.`;
   }
   const out = [lead];
 

@@ -36,11 +36,12 @@ describe("player pages", () => {
     expect(playerIndexable({ appearances: 10, minutes: 900 }, "Midfielder")).toBe(false);
   });
 
-  it("lets last season's record count from August to November only", () => {
+  it("lets last season's record count from August to January only", () => {
     expect(lastSeasonCounts(new Date("2027-07-31T12:00:00Z"))).toBe(false);
     expect(lastSeasonCounts(new Date("2027-08-01T12:00:00Z"))).toBe(true);
-    expect(lastSeasonCounts(new Date("2027-11-30T12:00:00Z"))).toBe(true);
-    expect(lastSeasonCounts(new Date("2026-12-20T12:00:00Z"))).toBe(false);
+    expect(lastSeasonCounts(new Date("2027-12-20T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2028-01-31T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2028-02-01T12:00:00Z"))).toBe(false);
   });
 
   it("states who the player is and the season so far", () => {

@@ -35,13 +35,13 @@ export function playerIndexable(stats: PlayerStatLine, position?: string): boole
 }
 
 /**
- * August to November: nobody has a season's worth of minutes yet, so last
- * season's record counts too. Without it every regular's page would leave the
- * index each August and come back around Christmas.
+ * August to January: a regular reaches a season's worth of minutes only around
+ * the New Year, so until then last season's record counts too. Without it every
+ * regular's page would leave the index each August and come back in winter.
  */
 export function lastSeasonCounts(now = new Date()): boolean {
   const month = now.getUTCMonth();
-  return month >= 7 && month <= 10;
+  return month >= 7 || month === 0;
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

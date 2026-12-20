@@ -91,10 +91,16 @@ const keeperOf = cache(async (id: number) => {
   return profile ? loadKeeperRecord(profile).catch(() => undefined) : undefined;
 });
 
-/** Whether last season's saved record alone would list this player (no provider request). */
+/**
+ * Whether last season's saved record alone would list this player (no provider
+ * request). When the database can't be read we don't know, and the answer is
+ * yes: a hiccup must not tell Google to drop a regular's page.
+ */
 async function regularLastSeason(id: number): Promise<boolean> {
-  const last = await readLastGood<PlayerProfile>(`player:${id}:${playerSeason() - 1}`).catch(() => undefined);
-  return last?.stats ? playerIndexable(last.stats, last.player?.position) : false;
+  const season = playerSeason() - 1;
+  const last = await readLastGood<PlayerProfile>(`player:${id}:${season}`);
+  if (last?.stats) return playerIndexable(last.stats, last.player?.position);
+  return (await savedProfileExists(id, season, { only: true })) !== false;
 }
 
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {

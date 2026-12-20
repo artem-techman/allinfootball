@@ -100,13 +100,15 @@ export async function savedPlayerSlugs(ids: number[], season = playerSeason()): 
  * Whether a saved profile exists for this player (this season or last): true,
  * false, or null when the database could not be asked. A robot's 404 must rest
  * on a read that succeeded and found nothing, not on a read that failed.
+ * `only`: ask about that one season.
  */
-export async function savedProfileExists(id: number, season = playerSeason()): Promise<boolean | null> {
+export async function savedProfileExists(id: number, season = playerSeason(), opts: { only?: boolean } = {}): Promise<boolean | null> {
   const sql = await readyDb(3_000);
   if (!sql) return null;
+  const keys = [`player:${id}:${season}`, ...(opts.only ? [] : [`player:${id}:${season - 1}`])];
   try {
     const rows = await withTimeout(
-      sql`select 1 from provider_cache where key = any(${[`player:${id}:${season}`, `player:${id}:${season - 1}`]}) limit 1` as unknown as Promise<unknown[]>,
+      sql`select 1 from provider_cache where key = any(${keys}) limit 1` as unknown as Promise<unknown[]>,
       3_000,
       null as unknown as unknown[],
     );

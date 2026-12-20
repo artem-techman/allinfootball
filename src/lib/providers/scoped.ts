@@ -4,10 +4,10 @@ import { COMPETITIONS, getCompetitionByLeagueId, isInScope } from "@/lib/constan
 import { allowedSeasons, seasonYearFor } from "@/lib/season";
 import { toDateKey } from "@/lib/utils/date";
 import { getFixtureBundles, isCrawlerRequest, mergeLiveSources, type FixtureBundle } from "./apiFootball";
-import { readLastGood } from "@/lib/db/lastGood";
+import { lastGoodSavedAt, readLastGood } from "@/lib/db/lastGood";
 import { readArchivedMatch, type ArchivedDetails } from "@/lib/db/matchStore";
 import { hit } from "@/lib/ratelimit";
-import { oddsSource } from "./oddsWindow";
+import { isClosing, oddsSource } from "./oddsWindow";
 import type { FootballProvider, Match, Odds, PlayerProfile, Team, TeamFixturesOptions } from "./types";
 
 /**
@@ -54,9 +54,13 @@ export async function oddsFor(match: Match | undefined, id: number, inner: Pick<
   const source = oddsSource(match);
   if (source === "none") return undefined;
   if (source === "fetch") return inner.getOdds(id);
-  const saved = await readLastGood<Odds>(`odds:${id}`);
-  if (saved?.books?.length || source === "saved") return saved;
-  return inner.getOdds(id);
+  const key = `odds:${id}`;
+  const [saved, savedAt] = await Promise.all([readLastGood<Odds>(key), lastGoodSavedAt([key])]);
+  if (source === "saved" || (saved?.books?.length && isClosing(savedAt.get(key), match!.kickoffUtc))) return saved;
+  // Nothing saved, or saved days before kick-off (or before a postponement): the
+  // provider still has the final prices. Failing that, the older copy will do.
+  const closing = await inner.getOdds(id).catch(() => undefined);
+  return closing?.books.length ? closing : saved;
 }
 
 interface TeamEntry {

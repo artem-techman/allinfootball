@@ -16,7 +16,7 @@ const STARTED: Match["status"][] = ["live", "ht", "finished", "abandoned", "susp
 export function OddsView({ odds, match }: { odds?: Odds; match: Match }) {
   const started = STARTED.includes(match.status);
   const split = impliedSplit(odds?.books ?? []);
-  if (!split) return <EmptyState title={started ? "No pre-match odds for this match" : "No odds for this match yet"} />;
+  if (!split) return <EmptyState title={started ? "No pre-match odds for this match" : "No odds available for this match"} />;
 
   const segments = [
     { key: "home", label: match.homeTeam?.name ?? "Home", pct: split.home, bar: "bg-accent-lime" },

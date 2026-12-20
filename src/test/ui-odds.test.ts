@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { impliedSplit } from "@/components/match/impliedOdds";
-import { oddsSource } from "@/lib/providers/oddsWindow";
+import { isClosing, oddsSource } from "@/lib/providers/oddsWindow";
 import type { MatchStatus } from "@/lib/providers/types";
 
 describe("impliedSplit (B16)", () => {
@@ -52,6 +52,14 @@ describe("oddsSource", () => {
 
   it("trusts the clock when the list still says scheduled after kick-off", () => {
     expect(at(-0.2, "scheduled")).toBe("saved-first");
+  });
+
+  it("takes saved prices as final only when they were saved near kick-off", () => {
+    const ko = "2026-12-20T16:30:00Z";
+    expect(isClosing(Date.parse("2026-12-20T14:00:00Z"), ko)).toBe(true);
+    expect(isClosing(Date.parse("2026-12-20T17:00:00Z"), ko)).toBe(true);
+    expect(isClosing(Date.parse("2026-12-15T14:00:00Z"), ko)).toBe(false);
+    expect(isClosing(undefined, ko)).toBe(false);
   });
 
   it("has none for a match that is called off or unknown", () => {

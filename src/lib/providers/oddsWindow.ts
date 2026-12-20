@@ -9,7 +9,7 @@ export const ODDS_BEHIND_MS = 6 * 24 * 3600_000;
  * Where a match's pre-match odds may come from.
  *  - "fetch": still ahead: the provider's current prices (cached three hours).
  *  - "saved-first": kicked off: the prices can't change any more, so our saved
- *    copy answers; the provider only if we never saved one.
+ *    copy answers if it was taken near kick-off (isClosing), else the provider.
  *  - "saved": too long ago for the provider to still have them.
  *  - "none": not a match with prices (called off, or too far ahead).
  *
@@ -25,4 +25,11 @@ export function oddsSource(match: Pick<Match, "status" | "kickoffUtc"> | undefin
   if (Number.isNaN(toKickoff) || toKickoff > ODDS_AHEAD_MS) return "none";
   if (match.status === "scheduled" && toKickoff > 0) return "fetch";
   return toKickoff < -ODDS_BEHIND_MS ? "saved" : "saved-first";
+}
+
+/** Saved this close to kick-off (or after it), prices count as the final pre-match ones. */
+const CLOSING_MS = 6 * 3600_000;
+
+export function isClosing(savedAt: number | undefined, kickoffUtc: string): boolean {
+  return savedAt != null && savedAt >= Date.parse(kickoffUtc) - CLOSING_MS;
 }

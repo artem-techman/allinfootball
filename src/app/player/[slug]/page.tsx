@@ -14,6 +14,7 @@ import {
   keeperRecord,
   playerDescription,
   playerFacts,
+  lastSeasonCounts,
   playerIndexable,
   playerMatchLog,
   playerSummary,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/seo/entityCopy";
 import { readArchivedMatch, startersByMatch } from "@/lib/db/matchStore";
 import { isCrawlerRequest } from "@/lib/providers/apiFootball";
+import { readLastGood } from "@/lib/db/lastGood";
 import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 
 export const dynamic = "force-dynamic";
@@ -89,20 +91,32 @@ const keeperOf = cache(async (id: number) => {
   return profile ? loadKeeperRecord(profile).catch(() => undefined) : undefined;
 });
 
+/**
+ * Whether last season's saved record alone would list this player (no provider
+ * request). When the database can't be read we don't know, and the answer is
+ * yes: a hiccup must not tell Google to drop a regular's page.
+ */
+async function regularLastSeason(id: number): Promise<boolean> {
+  const season = playerSeason() - 1;
+  const last = await readLastGood<PlayerProfile>(`player:${id}:${season}`);
+  if (last?.stats) return playerIndexable(last.stats, last.player?.position);
+  return (await savedProfileExists(id, season, { only: true })) !== false;
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const id = idFromSlug(slug);
   const profile = id ? await profileOf(id) : undefined;
   if (!profile || !id) notFound(); // real 404 status (metadata is blocking)
   const keeper = await keeperOf(id);
+  const indexable =
+    playerIndexable(profile.stats, profile.player.position) || (lastSeasonCounts() && (await regularLastSeason(id)));
   return buildMetadata({
     title: playerTitle(profile),
     description: playerDescription(profile, keeper),
     path: `/player/${entitySlug(profile.player.name, id)}`,
-    // A player with a few minutes and no goal or assist has nothing worth a
-    // search result: such pages were 59% of the sitemap and the bulk of what
-    // Google crawled and declined to index (audit 2026-11-28, SEO-03).
-    ...(playerIndexable(profile.stats) ? {} : { robots: { index: false, follow: true } }),
+    // Squad players have too little to say for a search result (see PLAYER_INDEX).
+    ...(indexable ? {} : { robots: { index: false, follow: true } }),
   });
 }
 

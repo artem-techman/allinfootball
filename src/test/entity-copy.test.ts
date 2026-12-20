@@ -3,6 +3,7 @@ import {
   keeperRecord,
   playerDescription,
   playerFacts,
+  lastSeasonCounts,
   playerIndexable,
   playerMatchLog,
   playerSummary,
@@ -25,11 +26,22 @@ const profile = (over: Partial<PlayerProfile> = {}): PlayerProfile => ({
 });
 
 describe("player pages", () => {
-  it("indexes a player with real minutes or a goal contribution only", () => {
-    expect(playerIndexable({ appearances: 1, minutes: 10, goals: 0, assists: 0 })).toBe(false);
-    expect(playerIndexable({ appearances: 5, minutes: 449 })).toBe(false);
-    expect(playerIndexable({ appearances: 5, minutes: 450 })).toBe(true);
-    expect(playerIndexable({ appearances: 1, minutes: 12, assists: 1 })).toBe(true);
+  it("offers search engines regular starters, contributors and first-choice keepers only", () => {
+    expect(playerIndexable({ appearances: 5, minutes: 450 })).toBe(false);
+    expect(playerIndexable({ appearances: 12, minutes: 700, goals: 2, assists: 2 })).toBe(false);
+    expect(playerIndexable({ appearances: 12, minutes: 740, goals: 2, assists: 3 })).toBe(true);
+    expect(playerIndexable({ appearances: 17, minutes: 1499 }, "Defender")).toBe(false);
+    expect(playerIndexable({ appearances: 17, minutes: 1500 }, "Defender")).toBe(true);
+    expect(playerIndexable({ appearances: 10, minutes: 900 }, "Goalkeeper")).toBe(true);
+    expect(playerIndexable({ appearances: 10, minutes: 900 }, "Midfielder")).toBe(false);
+  });
+
+  it("lets last season's record count from August to January only", () => {
+    expect(lastSeasonCounts(new Date("2027-07-31T12:00:00Z"))).toBe(false);
+    expect(lastSeasonCounts(new Date("2027-08-01T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2027-12-20T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2028-01-31T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2028-02-01T12:00:00Z"))).toBe(false);
   });
 
   it("states who the player is and the season so far", () => {

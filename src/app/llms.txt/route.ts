@@ -39,7 +39,7 @@ ${comps}
 
 ## Other
 - [News](${SITE}/news): headlines from major outlets, linked to the original source
-- [Sitemap](${SITE}/sitemap.xml): every match, team, round and player URL
+- [Sitemap](${SITE}/sitemap.xml): matches, teams, rounds and regular first-team players
 - [About](${SITE}/about)
 `;
   return new Response(body, {

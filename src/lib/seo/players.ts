@@ -2,7 +2,7 @@ import "server-only";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
 import { readyDb, withTimeout } from "@/lib/db/neon";
-import { PLAYER_INDEX_MIN_MINUTES } from "./entityCopy";
+import { PLAYER_INDEX } from "./entityCopy";
 import { entitySlug } from "@/lib/utils/slug";
 
 /**
@@ -45,8 +45,10 @@ export async function savedPlayers(season = playerSeason(), opts: { strict?: boo
         from provider_cache
         where key like ${`player:%:${season}`}
           and coalesce((body->'stats'->>'appearances')::int, 0) > 0
-          and (coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX_MIN_MINUTES}
-               or coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) >= 1)
+          and (coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) >= ${PLAYER_INDEX.contributions}
+               or coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX.minutes}
+               or (lower(coalesce(body->'player'->>'position', '')) = 'goalkeeper'
+                   and coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX.keeperMinutes}))
         order by ga desc, apps desc
         limit 20000
       ` as unknown as Promise<{ id: number; name: string; apps: number; ga: number }[]>,

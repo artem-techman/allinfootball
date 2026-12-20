@@ -99,10 +99,8 @@ export async function generateMetadata({ params }: { params: Promise<{ slug: str
     title: playerTitle(profile),
     description: playerDescription(profile, keeper),
     path: `/player/${entitySlug(profile.player.name, id)}`,
-    // A player with a few minutes and no goal or assist has nothing worth a
-    // search result: such pages were 59% of the sitemap and the bulk of what
-    // Google crawled and declined to index (audit 2026-11-28, SEO-03).
-    ...(playerIndexable(profile.stats) ? {} : { robots: { index: false, follow: true } }),
+    // Squad players have too little to say for a search result (see PLAYER_INDEX).
+    ...(playerIndexable(profile.stats, profile.player.position) ? {} : { robots: { index: false, follow: true } }),
   });
 }
 

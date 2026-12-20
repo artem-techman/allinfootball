@@ -14,12 +14,24 @@ export { withUnit };
  * SEO-03, SEO-10, AEO-02).
  */
 
-/** Minutes below which a player with no goal or assist is not worth a search result. */
-export const PLAYER_INDEX_MIN_MINUTES = 450;
+/**
+ * Which player pages are offered to search engines: regular starters, proven
+ * contributors and first-choice keepers. Until 2026-12-20 the bar was 450
+ * minutes or a single goal or assist, which listed 4,877 templated pages (62% of
+ * the sitemap) that had brought next to no search traffic; on 11 December Google
+ * stopped showing nearly the whole site. The pages below the bar still exist for
+ * visitors. `savedPlayers` (the sitemap) applies the same rule in SQL.
+ */
+export const PLAYER_INDEX = { contributions: 5, minutes: 1500, keeperMinutes: 900 } as const;
 
 /** Whether a player page has enough to say to be listed in search and the sitemap. */
-export function playerIndexable(stats: PlayerStatLine): boolean {
-  return (stats.minutes ?? 0) >= PLAYER_INDEX_MIN_MINUTES || (stats.goals ?? 0) + (stats.assists ?? 0) >= 1;
+export function playerIndexable(stats: PlayerStatLine, position?: string): boolean {
+  const minutes = stats.minutes ?? 0;
+  return (
+    (stats.goals ?? 0) + (stats.assists ?? 0) >= PLAYER_INDEX.contributions ||
+    minutes >= PLAYER_INDEX.minutes ||
+    (/^goalkeeper$/i.test(position ?? "") && minutes >= PLAYER_INDEX.keeperMinutes)
+  );
 }
 
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

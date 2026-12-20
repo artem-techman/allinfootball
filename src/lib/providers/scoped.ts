@@ -55,7 +55,7 @@ export async function oddsFor(match: Match | undefined, id: number, inner: Pick<
   if (source === "none") return undefined;
   if (source === "fetch") return inner.getOdds(id);
   const key = `odds:${id}`;
-  const [saved, savedAt] = await Promise.all([readLastGood<Odds>(key), lastGoodSavedAt([key])]);
+  const [saved, savedAt] = await Promise.all([readLastGood<Odds>(key), lastGoodSavedAt([key], 1_500)]);
   if (source === "saved" || (saved?.books?.length && isClosing(savedAt.get(key), match!.kickoffUtc))) return saved;
   // Nothing saved, or saved days before kick-off (or before a postponement): the
   // provider still has the final prices. Failing that, the older copy will do.

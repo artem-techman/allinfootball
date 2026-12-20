@@ -14,6 +14,7 @@ import {
   keeperRecord,
   playerDescription,
   playerFacts,
+  lastSeasonCounts,
   playerIndexable,
   playerMatchLog,
   playerSummary,
@@ -22,6 +23,7 @@ import {
 } from "@/lib/seo/entityCopy";
 import { readArchivedMatch, startersByMatch } from "@/lib/db/matchStore";
 import { isCrawlerRequest } from "@/lib/providers/apiFootball";
+import { readLastGood } from "@/lib/db/lastGood";
 import { TemporarilyUnavailable } from "@/lib/seo/unavailable";
 
 export const dynamic = "force-dynamic";
@@ -89,18 +91,26 @@ const keeperOf = cache(async (id: number) => {
   return profile ? loadKeeperRecord(profile).catch(() => undefined) : undefined;
 });
 
+/** Whether last season's saved record alone would list this player (no provider request). */
+async function regularLastSeason(id: number): Promise<boolean> {
+  const last = await readLastGood<PlayerProfile>(`player:${id}:${playerSeason() - 1}`).catch(() => undefined);
+  return last?.stats ? playerIndexable(last.stats, last.player?.position) : false;
+}
+
 export async function generateMetadata({ params }: { params: Promise<{ slug: string }> }): Promise<Metadata> {
   const { slug } = await params;
   const id = idFromSlug(slug);
   const profile = id ? await profileOf(id) : undefined;
   if (!profile || !id) notFound(); // real 404 status (metadata is blocking)
   const keeper = await keeperOf(id);
+  const indexable =
+    playerIndexable(profile.stats, profile.player.position) || (lastSeasonCounts() && (await regularLastSeason(id)));
   return buildMetadata({
     title: playerTitle(profile),
     description: playerDescription(profile, keeper),
     path: `/player/${entitySlug(profile.player.name, id)}`,
     // Squad players have too little to say for a search result (see PLAYER_INDEX).
-    ...(playerIndexable(profile.stats, profile.player.position) ? {} : { robots: { index: false, follow: true } }),
+    ...(indexable ? {} : { robots: { index: false, follow: true } }),
   });
 }
 

@@ -16,7 +16,7 @@ const DAY = 24 * 3600_000;
  * Sitemap: current-season match pages (results, plus fixtures in the next 3
  * weeks — search demand for a fixture peaks in the days before kick-off, and
  * Google needs those days to find it), every team, matchday pages (last week → next month), competitions, the
- * static pages, and every saved player who has played this season. Built from the saved season fixture lists: when a crawler
+ * static pages, and the regular players (see PLAYER_INDEX). Built from the saved season fixture lists: when a crawler
  * fetches this, no provider request is made (robots get saved data only).
  */
 export const dynamic = "force-dynamic";
@@ -124,7 +124,7 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     entries.push({ url: `${SITE}/matches/${d}`, lastModified: changed, changeFrequency: "daily", priority: 0.5 });
   }
 
-  // Players who have played this season (saved by the SEO job), most goals + assists first.
+  // Regular players (PLAYER_INDEX; saved by the SEO job), most goals + assists first.
   for (const p of await savedPlayers(undefined, { strict: true })) {
     entries.push({ url: `${SITE}/player/${entitySlug(p.name, p.id)}`, changeFrequency: "weekly", priority: p.contributions > 0 ? 0.6 : 0.4 });
   }

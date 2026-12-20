@@ -3,6 +3,7 @@ import {
   keeperRecord,
   playerDescription,
   playerFacts,
+  lastSeasonCounts,
   playerIndexable,
   playerMatchLog,
   playerSummary,
@@ -33,6 +34,13 @@ describe("player pages", () => {
     expect(playerIndexable({ appearances: 17, minutes: 1500 }, "Defender")).toBe(true);
     expect(playerIndexable({ appearances: 10, minutes: 900 }, "Goalkeeper")).toBe(true);
     expect(playerIndexable({ appearances: 10, minutes: 900 }, "Midfielder")).toBe(false);
+  });
+
+  it("lets last season's record count from August to November only", () => {
+    expect(lastSeasonCounts(new Date("2027-07-31T12:00:00Z"))).toBe(false);
+    expect(lastSeasonCounts(new Date("2027-08-01T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2027-11-30T12:00:00Z"))).toBe(true);
+    expect(lastSeasonCounts(new Date("2026-12-20T12:00:00Z"))).toBe(false);
   });
 
   it("states who the player is and the season so far", () => {

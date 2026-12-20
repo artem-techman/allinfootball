@@ -2,7 +2,7 @@ import "server-only";
 import { getCompetitionBySlug } from "@/lib/constants/competitions";
 import { seasonYearFor } from "@/lib/season";
 import { readyDb, withTimeout } from "@/lib/db/neon";
-import { PLAYER_INDEX } from "./entityCopy";
+import { PLAYER_INDEX, lastSeasonCounts } from "./entityCopy";
 import { entitySlug } from "@/lib/utils/slug";
 
 /**
@@ -25,7 +25,8 @@ export interface SavedPlayer {
 
 /**
  * Saved players with enough of a season to be worth a search result (the same
- * rule the page uses for noindex: playerIndexable), most goals + assists first.
+ * rule the page uses for noindex: playerIndexable, with last season's record
+ * counting early in a new one), most goals + assists first.
  */
 export async function savedPlayers(season = playerSeason(), opts: { strict?: boolean } = {}): Promise<SavedPlayer[]> {
   const sql = await readyDb(3_000);
@@ -36,6 +37,7 @@ export async function savedPlayers(season = playerSeason(), opts: { strict?: boo
     return [];
   }
   try {
+    const seasons = lastSeasonCounts() ? [season, season - 1] : [season];
     const rows = (await withTimeout(
       sql`
         select (body->'player'->>'id')::int as id,
@@ -43,21 +45,22 @@ export async function savedPlayers(season = playerSeason(), opts: { strict?: boo
                coalesce((body->'stats'->>'appearances')::int, 0) as apps,
                coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) as ga
         from provider_cache
-        where key like ${`player:%:${season}`}
+        where key like any(${seasons.map((s) => `player:%:${s}`)})
           and coalesce((body->'stats'->>'appearances')::int, 0) > 0
           and (coalesce((body->'stats'->>'goals')::int, 0) + coalesce((body->'stats'->>'assists')::int, 0) >= ${PLAYER_INDEX.contributions}
                or coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX.minutes}
                or (lower(coalesce(body->'player'->>'position', '')) = 'goalkeeper'
                    and coalesce((body->'stats'->>'minutes')::int, 0) >= ${PLAYER_INDEX.keeperMinutes}))
-        order by ga desc, apps desc
+        order by split_part(key, ':', 3) desc, ga desc, apps desc
         limit 20000
       ` as unknown as Promise<{ id: number; name: string; apps: number; ga: number }[]>,
       8_000,
       null as unknown as { id: number; name: string; apps: number; ga: number }[],
     )) as { id: number; name: string; apps: number; ga: number }[] | null;
     if (!rows) throw new Error("saved players: query timed out");
+    const seen = new Set<number>(); // one entry per player, this season's first
     return rows
-      .filter((r) => r.id && r.name)
+      .filter((r) => r.id && r.name && !seen.has(r.id) && seen.add(r.id))
       .map((r) => ({ id: r.id, name: r.name, appearances: r.apps, contributions: r.ga }));
   } catch (err) {
     if (opts.strict) throw err;

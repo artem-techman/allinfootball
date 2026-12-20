@@ -79,8 +79,7 @@ export default async function MatchPage({
   const finished = match.status === "finished";
 
   // Detail bundle: archived finished matches cost zero provider calls; anything
-  // else is fetched live. Odds are pre-match only, so they're skipped entirely
-  // for finished matches (a guaranteed-useless quota spend otherwise).
+  // else is fetched live.
   const details =
     archived?.details ??
     (await (async () => {
@@ -130,9 +129,9 @@ export default async function MatchPage({
   const absences = injuries?.rows;
   const [standings, odds, highlight] = await Promise.all([
     provider.getStandings(match.competitionId, match.seasonYear).catch(() => [] as Standing[]),
-    finished
-      ? Promise.resolve(undefined as Odds | undefined)
-      : provider.getOdds(id).catch(() => undefined as Odds | undefined),
+    // Kept for matches in play and finished too: once a match has started the
+    // saved pre-match prices answer, without a provider call (see oddsSource).
+    provider.getOdds(id).catch(() => undefined as Odds | undefined),
     // Post-match highlights only become available once a match has finished.
     finished
       ? highlights

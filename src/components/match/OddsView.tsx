@@ -7,18 +7,16 @@ import { impliedSplit } from "./impliedOdds";
  * pre-match market's view of the match as implied probabilities (Home / Draw /
  * Away, margin removed, median across price lists). No bookmaker is named, no
  * prices are compared, nothing links out: no betting CTAs, affiliate links or
- * gambling promotion. Pre-match prices say nothing about a game in progress, so
- * once a match has started the tab only explains that they're hidden.
+ * gambling promotion. Once a match has started the same numbers stay, labelled as
+ * from before kick-off: they say what was expected, not how the game is going.
  */
 
 const STARTED: Match["status"][] = ["live", "ht", "finished", "abandoned", "suspended"];
 
 export function OddsView({ odds, match }: { odds?: Odds; match: Match }) {
-  if (STARTED.includes(match.status)) {
-    return <EmptyState title="Pre-match odds are hidden once a match starts." />;
-  }
+  const started = STARTED.includes(match.status);
   const split = impliedSplit(odds?.books ?? []);
-  if (!split) return <EmptyState title="Odds not available for this match" />;
+  if (!split) return <EmptyState title={started ? "No pre-match odds for this match" : "No odds available for this match"} />;
 
   const segments = [
     { key: "home", label: match.homeTeam?.name ?? "Home", pct: split.home, bar: "bg-accent-lime" },
@@ -28,7 +26,12 @@ export function OddsView({ odds, match }: { odds?: Odds; match: Match }) {
 
   return (
     <section className="rounded-card border border-hairline bg-card p-card">
-      <h3 className="mb-3 text-cardtitle text-text-primary">Pre-match market view</h3>
+      <h3 className="text-cardtitle text-text-primary">{started ? "Odds before kick-off" : "Pre-match odds"}</h3>
+      <p className="mb-3 mt-0.5 text-[11px] text-text-muted">
+        {started
+          ? "How likely each result looked before the match started. Not updated during the game."
+          : "How likely each result looks before the match."}
+      </p>
 
       {/* three-segment bar; the numbers below carry the same data for screen readers */}
       <div aria-hidden className="flex h-2.5 w-full gap-0.5 overflow-hidden rounded-full">

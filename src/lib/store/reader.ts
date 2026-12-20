@@ -2,7 +2,7 @@ import "server-only";
 import { swr } from "@/lib/cache";
 import { COMPETITIONS } from "@/lib/constants/competitions";
 import { allowedSeasons } from "@/lib/season";
-import { TEAM_ALIASES, normalizeName, tokenBucket } from "@/lib/providers/scoped";
+import { TEAM_ALIASES, normalizeName, oddsFor, tokenBucket } from "@/lib/providers/scoped";
 import { getJson, mgetJson, redis, type Redis } from "./redis";
 import { FINAL_STATUSES, K, type FixtureDetail, type LiveSnapshot, type Stamped, type TeamEntry } from "./keys";
 import type { FootballProvider, Match, Standing, Team, TopScorer } from "@/lib/providers/types";
@@ -147,9 +147,7 @@ export function storeProvider(inner: FootballProvider, fallback: FootballProvide
       withStore(
         async (r) => {
           const [m] = await resolve(r, [id]);
-          const toKickoff = m ? Date.parse(m.kickoffUtc) - Date.now() : -1;
-          if (!m || m.status !== "scheduled" || toKickoff <= 0 || toKickoff > 72 * 3_600_000) return null;
-          return (await inner.getOdds(id)) ?? null;
+          return (await oddsFor(m ?? undefined, id, inner)) ?? null;
         },
         () => fallback.getOdds(id).then((o) => o ?? null),
       ).then((o) => o ?? undefined),

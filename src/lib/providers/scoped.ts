@@ -7,7 +7,8 @@ import { getFixtureBundles, isCrawlerRequest, mergeLiveSources, type FixtureBund
 import { readLastGood } from "@/lib/db/lastGood";
 import { readArchivedMatch, type ArchivedDetails } from "@/lib/db/matchStore";
 import { hit } from "@/lib/ratelimit";
-import type { FootballProvider, Match, PlayerProfile, Team, TeamFixturesOptions } from "./types";
+import { oddsSource } from "./oddsWindow";
+import type { FootballProvider, Match, Odds, PlayerProfile, Team, TeamFixturesOptions } from "./types";
 
 /**
  * The scope guard — the ONLY way pages and routes reach the provider.
@@ -44,10 +45,19 @@ const WINDOW_AFTER_MS = 200 * 60_000; // full time + extra time + penalties + de
 const WINDOW_OVERRUN_MS = 6 * 60 * 60_000;
 /** A match we saw end is trusted as final for this long, then read once more. */
 const SETTLED_FOR_MS = 3 * 60 * 60_000;
-const ODDS_HORIZON_MS = 72 * 60 * 60_000;
 
 const isLive = (m: Match) => m.status === "live" || m.status === "ht";
 const isOver = (m: Match) => m.status !== "scheduled" && !isLive(m);
+
+/** Pre-match odds for one of our matches, from the right place (see oddsSource). */
+export async function oddsFor(match: Match | undefined, id: number, inner: Pick<FootballProvider, "getOdds">): Promise<Odds | undefined> {
+  const source = oddsSource(match);
+  if (source === "none") return undefined;
+  if (source === "fetch") return inner.getOdds(id);
+  const saved = await readLastGood<Odds>(`odds:${id}`);
+  if (saved?.books?.length || source === "saved") return saved;
+  return inner.getOdds(id);
+}
 
 interface TeamEntry {
   team: Team;
@@ -428,11 +438,7 @@ export function guardProvider(inner: FootballProvider): FootballProvider {
 
     async getOdds(id) {
       const idx = await index();
-      const m = idx.fixtures.get(id);
-      if (!m || m.status !== "scheduled") return undefined;
-      const toKickoff = Date.parse(m.kickoffUtc) - Date.now();
-      if (toKickoff <= 0 || toKickoff > ODDS_HORIZON_MS) return undefined;
-      return inner.getOdds(id);
+      return oddsFor(idx.fixtures.get(id), id, inner);
     },
 
     async getTeam(teamId) {

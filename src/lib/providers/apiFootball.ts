@@ -1417,10 +1417,15 @@ export const apiFootball: FootballProvider = {
   },
 
   async getOdds(fixtureId: number): Promise<Odds | undefined> {
-    return swr(`odds:${fixtureId}`, TTL.odds, async () => {
-      const env = await apiGet<RawOdds>("/odds", { fixture: fixtureId }, { revalidate: TTL.odds, priority: "extra" });
-      return mapOdds(env.response[0], fixtureId);
-    });
+    // Saved, so the tab keeps the pre-match prices once the match is on (and
+    // after it). An answer without prices is "nothing", never saved over good ones.
+    return swr(`odds:${fixtureId}`, TTL.odds, () =>
+      withLastGood(`odds:${fixtureId}`, async () => {
+        const env = await apiGet<RawOdds>("/odds", { fixture: fixtureId }, { revalidate: TTL.odds, priority: "extra" });
+        const odds = mapOdds(env.response[0], fixtureId);
+        return odds?.books.length ? odds : undefined;
+      }),
+    );
   },
 
   async getTeamTransfers(teamId: number): Promise<Transfer[]> {
